@@ -1,0 +1,29 @@
+appId: com.testimony.demo
+productName: 证词试玩版
+copyright: Copyright © 2026
+directories:
+  output: release-demo
+  buildResources: build
+files:
+  - dist-v2/**
+  - electron/main-demo.cjs
+  - electron/preload.cjs
+  - package.json
+asar: true
+compression: normal
+extraMetadata:
+  main: electron/main-demo.cjs
+  name: testimony-demo
+  productName: 证词试玩版
+win:
+  target:
+    - target: portable
+      arch:
+        - x64
+  icon: build/icon.ico
+  artifactName: Testimony-Demo-${version}-portable.${ext}
+portable:
+  artifactName: Testimony-Demo-${version}-portable.${ext}
+  requestExecutionLevel: user
+electronDist: node_modules/electron/dist
+npmRebuild: false

@@ -1,0 +1,144 @@
+name: Build demo release
+
+on:
+  push:
+    tags:
+      - 'demo-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. demo-v1.2)'
+        required: true
+        default: 'demo-v1.2'
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: demo-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Windows demo (portable exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+
+      - name: Install dependencies
+        working-directory: source
+        run: npm ci
+
+      - name: Build web and Windows portable demo
+        working-directory: source
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          node tools/build-v2.mjs
+          npx electron-builder --win portable --config electron-builder.demo.yml
+
+      - name: Stage release asset
+        working-directory: source
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $exe = Get-ChildItem release-demo -Filter 'Testimony-Demo-*-portable.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'portable demo exe not found' }
+          Copy-Item $exe.FullName 'dist/Testimony-Demo-Windows.exe' -Force
+          Get-Item 'dist/Testimony-Demo-Windows.exe' | Select-Object Name,Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-windows
+          path: source/dist/Testimony-Demo-Windows.exe
+          if-no-files-found: error
+
+  android:
+    name: Android demo (APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android platform 35 and build-tools 35.0.0
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+
+      - name: Install dependencies
+        working-directory: source
+        run: npm ci
+
+      - name: Build demo APK (Node cross-platform script)
+        working-directory: source
+        run: node tools/build-android-demo.mjs
+
+      - name: Stage release asset
+        working-directory: source
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp android-demo/build/testimony-demo.apk dist/Testimony-Demo-Android.apk
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-android
+          path: source/dist/Testimony-Demo-Android.apk
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: demo-*
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum Testimony-Demo-Windows.exe Testimony-Demo-Android.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          ls -lh
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          name: 证词 · 试玩版 ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          body_path: .github/RELEASE_NOTES.md
+          files: |
+            dist/Testimony-Demo-Windows.exe
+            dist/Testimony-Demo-Android.apk
+            dist/SHA256SUMS.txt
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+          target_commitish: ${{ github.sha }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

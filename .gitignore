@@ -1,0 +1,10 @@
+node_modules/
+release*/
+dist-v2/
+dist/
+external/
+docs/
+source/android-demo/build/
+source/android-demo/assets/www/
+source/testimony-demo.apk
+*.log

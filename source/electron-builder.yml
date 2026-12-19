@@ -1,0 +1,24 @@
+﻿appId: com.testimony.game
+productName: 证词
+copyright: Copyright © 2026
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist-v2/**
+  - electron/**
+  - package.json
+asar: true
+compression: normal
+win:
+  target:
+    - target: portable
+      arch:
+        - x64
+  icon: build/icon.ico
+  artifactName: Testimony-${version}-portable.${ext}
+portable:
+  artifactName: Testimony-${version}-portable.${ext}
+  requestExecutionLevel: user
+electronDist: node_modules/electron/dist
+npmRebuild: false

@@ -1,0 +1,43 @@
+{
+  "name": "testimony",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "《证词》v2.0：城关镇三日，时间锚点的法庭推理",
+  "scripts": {
+    "play": "node --experimental-strip-types src/cli/play.ts",
+    "play:tsx": "tsx src/cli/play.ts",
+    "ui": "node tools/build-ui.mjs && node tools/open-ui.mjs",
+    "ui:build": "node tools/build-ui.mjs",
+    "ui:watch": "node tools/build-ui.mjs --watch",
+    "ui:smoke": "node tools/build-ui.mjs && node tools/smoke-ui.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "fixture": "cd m1 && python3 make_fixture.py 200",
+    "exe": "npm run v2:build && electron-builder --win portable",
+    "exe:dir": "npm run v2:build && electron-builder --win dir",
+    "v2:build": "node tools/build-v2.mjs",
+    "smoke:v2": "node tools/smoke-v2.mjs",
+    "smoke:demo": "node tools/smoke-demo.mjs",
+    "smoke:full-mobile": "node tools/smoke-full-mobile.mjs",
+    "smoke:ux": "node tools/smoke-ux.mjs",
+    "smoke:hints": "node tools/smoke-hints.mjs",
+    "audit:ui": "node tools/audit-ui.mjs",
+    "audit:archive": "node tools/audit-archive.mjs",
+    "audit:ending": "node tools/audit-ending.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "electron": "^33.4.11",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.65.1",
+    "three": "^0.170.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.8.0",
+    "vitest": "^2.1.8"
+  },
+  "main": "electron/main.cjs",
+  "author": "Testimony"
+}
