@@ -80,15 +80,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android platform 35 and build-tools 35.0.0
+      - name: Ensure Android platform 35 and build-tools 35.0.0
         shell: bash
         run: |
           SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
-          SDKMAN="$(find "$SDK/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | head -n 1)"
-          echo "sdkmanager: $SDKMAN"
-          test -n "$SDKMAN"
-          yes | "$SDKMAN" --licenses > /dev/null 2>&1 || true
-          yes | "$SDKMAN" 'platforms;android-35' 'build-tools;35.0.0'
+          echo "platforms: $(ls "$SDK/platforms" 2>/dev/null | tr '\n' ' ')"
+          echo "build-tools: $(ls "$SDK/build-tools" 2>/dev/null | tr '\n' ' ')"
+          if [ ! -f "$SDK/platforms/android-35/android.jar" ] || [ ! -x "$SDK/build-tools/35.0.0/aapt2" ]; then
+            SDKMAN="$(find "$SDK/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | head -n 1)"
+            echo "sdkmanager: $SDKMAN"
+            test -n "$SDKMAN"
+            yes | "$SDKMAN" --licenses > /dev/null 2>&1 || true
+            "$SDKMAN" --verbose 'platforms;android-35' 'build-tools;35.0.0'
+          else
+            echo "Android platform 35 and build-tools 35.0.0 already installed"
+          fi
 
       - name: Install dependencies
         working-directory: source
