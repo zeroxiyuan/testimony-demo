@@ -576,13 +576,13 @@ function board(): void {
     <main class="board-page page-enter">
       <header class="board-head">
         <button class="btn btn-paper btn-sm" data-act="menu">封面</button>
-        <div><p class="eyebrow">城关镇 · 人民法院</p><h1>六日</h1></div>
+        <div><p class="eyebrow">城关镇 · 人民法院</p><h1>${game.isDemo ? '两日' : '六日'}</h1></div>
         <div class="board-actions"><button class="btn btn-paper btn-sm" data-act="town">人物支线</button><button class="btn btn-paper btn-sm" data-act="wait">等到明天</button><button class="btn btn-seal btn-sm" data-act="submit">上交卷宗</button></div>
       </header>
       ${timeBar()}
       ${game.day >= 5 && game.missing ? `<div class="missing-banner">镇口封了一户门：${esc(game.missing.name)}不见了。有人说他走了，也有人说他被人接走了。</div>` : ''}
       <section class="calendar">
-        ${[1,2,3,4,5].map((d)=>`<div class="day-col ${d===game.day?'today':''}"><h4>第 ${d} 天</h4><div class="day-pips">${Array.from({length:10},(_,i)=>`<i class="${d<game.day||(d===game.day&&i<game.slot)?'used':''}"></i>`).join('')}</div><p>${d===1?'接案':d===5?'期限':'新案'}</p></div>`).join('')}
+        ${Array.from({length: game.totalDays}, (_, i) => i + 1).map((d)=>`<div class="day-col ${d===game.day?'today':''}"><h4>第 ${d} 天</h4><div class="day-pips">${Array.from({length:10},(_,i)=>`<i class="${d<game.day||(d===game.day&&i<game.slot)?'used':''}"></i>`).join('')}</div><p>${d===1?'接案':d===game.totalDays?'期限':'新案'}</p></div>`).join('')}
       </section>
       <div class="case-grid">${cases}</div>
       <p class="board-note">${game.tutorial ? '第一天：先打开案子，点一个人，再点一个地点。' : '新案会自己出现；旧案可以归档，归档后会有新线索。'}</p>
@@ -2017,7 +2017,7 @@ function renderPrologue(): void {
         <button class="link" data-act="lore" data-id="court">前任书记员</button>
       </div>
       <button class="btn btn-seal btn-lg" data-act="prologue-go">走进法院</button>
-      <p class="prologue-foot">${game.loop > 1 ? '二周目 · ' : ''}第一天 · 你只有六天</p>
+<p class="prologue-foot">${game.loop > 1 ? '二周目 · ' : ''}第一天 · 你只有${DEMO ? '两' : '六'}天</p>
     </main>`;
 }
 

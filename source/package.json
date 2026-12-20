@@ -3,7 +3,7 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "《证词》v2.0：城关镇三日，时间锚点的法庭推理",
+  "description": "《证词》v2.0：城关镇六日，时间锚点的法庭推理",
   "scripts": {
     "play": "node --experimental-strip-types src/cli/play.ts",
     "play:tsx": "tsx src/cli/play.ts",

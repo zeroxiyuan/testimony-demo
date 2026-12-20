@@ -369,7 +369,7 @@ m0/           M0 原型（7 人 × 6 时段，已作废，仅存档）
 
 
 
-开发检查：`npm run smoke:v2` 会从开局完整跑完五案（取证、推演、起诉、归档、跨天），用于检查 UI 与流程回归。3D 插画由 `node tools/fetch-models.mjs && node tools/render-3d.mjs && python tools/postprocess-3d.py` 渲染；矢量备用图由 `python tools/generate-vector-art.py` 生成。
+开发检查：`npm run smoke:v2` 会从开局完整跑完六案（取证、推演、起诉、归档、跨天），用于检查 UI 与流程回归。3D 插画由 `node tools/fetch-models.mjs && node tools/render-3d.mjs && python tools/postprocess-3d.py` 渲染；矢量备用图由 `python tools/generate-vector-art.py` 生成。
 
 
 矢量插画：`tools/generate-vector-art.py` 生成 1600×600 SVG；城镇背景使用 rejon 的公共领域矢量《Guangzhou Houses》（Openclipart），以矢量层嵌入场景。详见 [CREDITS.md](CREDITS.md)。

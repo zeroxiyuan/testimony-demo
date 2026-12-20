@@ -47,7 +47,7 @@ function createWindow() {
     height: 1000,
     minWidth: 960,
     minHeight: 640,
-    title: '证词 · 城关镇五日',
+    title: '证词 · 城关镇六日',
     backgroundColor: '#15100c',
     show: false,
     frame: false,
