@@ -253,7 +253,7 @@ export class Session {
     }
     if (tr.length === 0) return `${LOCS[L]}：痕迹很清楚，但当时那儿没有人。`;
     const who = tr.map((p) => PEOPLE[p].name).join('、');
-    return `${LOCS[L]}：物证里有${who}。`;
+    return `${LOCS[L]}：盘查名单里有${who}。`;
   }
 
   /** 推理板：把隐性推理外化成一张表（DESIGN §10 风险 3）。 */
@@ -262,7 +262,7 @@ export class Session {
     out.push(`　死亡时刻　${SLOTS[this.c.t]}`);
     out.push(`　尸体发现地　${sceneName(this.c)}　（现场被收拾过，查不出东西）`);
     out.push('');
-    out.push(`　${pad('人', 8)}${pad('声称', 8)}物证里的人`);
+    out.push(`　${pad('人', 8)}${pad('声称', 8)}盘查名单里的人`);
     for (let p = 0; p < NP; p++) {
       const claim = this.claims[p];
       const said = claim === null ? '（没问）' : LOCS[claim];

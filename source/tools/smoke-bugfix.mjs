@@ -12,7 +12,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   wait, closeModal, handleEvent, drawerOpen, ensureDrawer, askPeople,
-  testAnswers, investigate, solveCase, submitFromArchive,
+  testAnswers, investigate, solveCase, submitFromArchive, openDeduction,
 } from './play-fix-utils.mjs';
 
 const edge = process.env.EDGE_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
@@ -53,7 +53,7 @@ async function scenarioA() {
   console.log('  audio background pause/resume:', JSON.stringify(audio0), '->', JSON.stringify(audio2));
 
   // Before any investigation: special / timeline are locked, evidence list empty, hints must not leak.
-  await page.locator('[data-act="verdict"]:visible').first().click(); await wait(page, 230);
+  await openDeduction(page);
   expect((await page.locator('.deduct-locked').count()) >= 2, 'special/timeline should be locked before investigation');
   expect((await page.locator('[data-act="deduct-special"]').count()) === 0, 'special options leaked before investigation');
   expect((await page.locator('[data-act="deduct-timeline"]').count()) === 0, 'timeline leaked before investigation');
@@ -71,45 +71,25 @@ async function scenarioA() {
   await page.screenshot({ path: 'docs/screenshots/fix-hint-locked-before-investigation.png' });
   await closeModal(page);
 
-  // Surveying a null trace must NOT produce evidence; looking around explicitly does, and shows it.
+  // Investigation: look + survey all five places (5h, random evidence) + ask three people (3h) => 16:00.
+  await investigate(page);
+  expect((await page.locator('.evidence-card').count()) === 5, 'all random evidence should be obtained after look + survey');
+  // Dialogue auto-scroll: open an already-asked person, click follow, check bottom.
   await ensureDrawer(page, true);
-  await page.locator('.place-card[data-l="0"]').click(); await wait(page, 130);
-  await page.locator('[data-act="survey-go"]').click(); await wait(page, 300);
-  const placeResult = await page.locator('.place-result').innerText();
-  expect(placeResult.includes('没有查到可核对的人'), 'null trace copy should say no one was found: ' + placeResult);
-  expect((await page.locator('.evidence-gain-item').count()) === 0, 'null trace silently produced evidence');
-  expect((await page.locator('.evidence-card').count()) === 0, 'evidence appeared without an explicit extraction');
-  await page.locator('.place-modal [data-act="place-flavor"]').click(); await wait(page, 300);
-  expect((await page.locator('.evidence-gain-item').count()) === 3, 'looking around 客厅 should reveal and display 3 evidence items');
-  const gainNames = await page.locator('.evidence-gain-item b').allInnerTexts();
-  expect(gainNames.some((x) => x.includes('药碗')), 'evidence gain display missing 药碗: ' + gainNames.join(','));
-  await page.screenshot({ path: 'docs/screenshots/fix-evidence-extracted-modal.png' });
-  await closeModal(page);
-  if (!(await drawerOpen(page))) await ensureDrawer(page, true);
-  expect((await page.locator('.evidence-card').count()) === 3, 'evidence should persist in dossier after extraction');
-
-  // Ask p0: evidence is displayed, and the dialogue auto-scrolls to the latest line.
-  await page.locator('.action-drawer .person-card[data-p="0"]').click(); await wait(page, 160);
-  await page.locator('[data-act="ask"]').click(); await wait(page, 360);
-  expect((await page.locator('.evidence-gain-item').count()) === 2, 'asking 林伯川 should display the 2 evidence items obtained');
+  await page.locator('.action-drawer .person-card[data-p="0"]').click(); await wait(page, 180);
   const bottomGap = async () => page.locator('.modal-card').evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop));
   const logGap = async () => page.locator('.dialogue-log').evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop));
-  expect((await bottomGap()) <= 2, 'dialogue modal did not auto-scroll to the bottom');
-  if (await page.locator('[data-act="follow"]:visible').count()) {
-    await page.locator('[data-act="follow"]:visible').click(); await wait(page, 320);
-    expect((await bottomGap()) <= 2, 'dialogue modal did not stay at the bottom after follow-up');
-    expect((await logGap()) <= 2, 'dialogue log not at the bottom after follow-up');
-  }
+  await page.locator('[data-act="follow"]:visible').click(); await wait(page, 320);
+  expect((await bottomGap()) <= 2, 'dialogue modal did not stay at the bottom after follow-up');
+  expect((await logGap()) <= 2, 'dialogue log not at the bottom after follow-up');
   await page.screenshot({ path: 'docs/screenshots/fix-dialogue-bottom.png' });
   await closeModal(page);
-  await askPeople(page, 2, 1);
   await ensureDrawer(page, false);
-  expect((await page.locator('.evidence-card').count()) === 5, 'look + ask 3 should yield 5 evidence items');
   const ans = await testAnswers(page);
-  expect(ans.specialReady, 'special should unlock after 3 asks');
+  expect(ans.specialReady, 'special should unlock after investigation');
 
   // Walk a deliberately wrong complete deduction: wrong special/method/culprit/timeline/evidence, right time/scene => 2/7.
-  await page.locator('[data-act="verdict"]:visible').first().click(); await wait(page, 230);
+  await openDeduction(page);
   expect((await page.locator('.deduct-locked').count()) === 0, 'special/timeline should unlock after investigation');
   const specialVals = await page.locator('[data-act="deduct-special"]').evaluateAll((els) => els.map((e) => Number(e.dataset.v)));
   const methodVals = await page.locator('[data-act="deduct-method"]').evaluateAll((els) => els.map((e) => Number(e.dataset.v)));
@@ -124,7 +104,7 @@ async function scenarioA() {
   expect((await page.locator('.verdict-modal').count()) === 1, 'one-shot complete (even wrong) deduction should open the verdict');
   // Closing the verdict must not roll back to an editable deduction.
   await closeModal(page); await wait(page, 150);
-  await page.locator('[data-act="verdict"]:visible').first().click(); await wait(page, 220);
+  await openDeduction(page);
   expect((await page.locator('.verdict-modal').count()) === 1 && (await page.locator('.deduct-modal').count()) === 0, 'deduction was editable after being finalized');
   await page.locator('[data-act="verdict-kind"][data-kind="accuse"]').click(); await wait(page, 90);
   await page.locator('[data-act="verdict-confirm"]').click(); await wait(page, 500);
@@ -148,7 +128,7 @@ async function scenarioA() {
   await page.locator('[data-act="post-question"][data-kind="before"]').click(); await wait(page, 450);
   await closeModal(page); await wait(page, 220);
   const clockAfter = (await page.locator('.clock').innerText()).replace(/\n/g, ' ');
-  expect(clockAfter.includes('13:30'), '1h30m post question should advance 12:00 -> 13:30: ' + clockBefore + ' => ' + clockAfter);
+  expect(clockAfter.includes('17:30'), '1h30m post question should advance 16:00 -> 17:30: ' + clockBefore + ' => ' + clockAfter);
   console.log('  post cost with 29% ratio:', clockBefore, '=>', clockAfter, '|', bonus.replace(/\s+/g, ' '));
   await page.locator('.action-drawer [data-act="drawer-close"]').last().click(); await wait(page, 1080);
   await page.locator('[data-act="archive-return"]').first().click(); await wait(page, 500);
@@ -191,14 +171,14 @@ async function scenarioB() {
   expect(clock.includes('第 2 天') && clock.includes('13:00'), 'reopen at day2 08:00 +5h should be 13:00: ' + clock);
   expect((await page.locator('.case-deadline').innerText()).includes('不再限时'), 'reopened case must show no deadline');
   const clockAtReopen = clock;
-  await solveCase(page); // look+ask3 = 3h -> 16:00; still interactive and spending time as usual
+  await solveCase(page); // look+survey5h+ask3 = 8h; 13:00 next day 03:00? -> 第 3 天 11:00; still interactive
   const resume = page.locator('[data-act="archive-resume"]');
   expect((await resume.count()) === 1 && (await resume.innerText()).includes('被搬动的人'), 'paused current case should be offered after the reopened case is judged');
   await resume.click(); await wait(page, 650); await handleEvent(page); await wait(page, 350);
   expect((await page.locator('.case-top h1').innerText()) === '被搬动的人', 'should resume the paused case 2');
   clock = (await page.locator('.clock').innerText()).replace(/\n/g, ' ');
-  expect(clock.includes('16:00'), 'reopened case investigation should have advanced the clock to 16:00: ' + clock);
-  console.log('  reopened at', clockAtReopen, '=> after 3h investigation + judged:', clock);
+  expect(clock.includes('第 3 天') && clock.includes('11:00'), 'reopened case 8h investigation should advance 13:00 -> day3 11:00: ' + clock);
+  console.log('  reopened at', clockAtReopen, '=> after 8h investigation + judged:', clock);
   await page.screenshot({ path: 'docs/screenshots/fix-reopen-resumed.png' });
   await page.close();
   expect(errors.length === 0, 'scenario B page errors: ' + errors.join(' | '));
@@ -253,7 +233,7 @@ async function scenarioD() {
   await page.locator('[data-act="continue"]').click(); await wait(page, 900);
   expect((await page.locator('.case-top h1').innerText()) === '井台', 'Continue after force-save should restore case 1');
   expect((await page.locator('.clock').innerText()).includes('09:00'), 'Continue should restore the 09:00 clock');
-  expect((await page.locator('.evidence-card').count()) >= 2, 'Continue should restore obtained evidence');
+  expect((await page.locator('.person-card.asked').count()) >= 1, 'Continue should restore the asked-person state');
   // Second action, then only pagehide (as when a browser/tab is dismissed) -> still saved.
   await ensureDrawer(page, true);
   await page.locator('.action-drawer .person-card[data-p="1"]').click(); await wait(page, 160);

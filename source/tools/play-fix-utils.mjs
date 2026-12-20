@@ -28,7 +28,11 @@ export async function drawerOpen(page) {
 }
 
 export async function ensureDrawer(page, open) {
-  if ((await drawerOpen(page)) === open) return;
+  if ((await drawerOpen(page)) === open) {
+    // 已关上的抽屉可能还在 950ms 的 closing 动画里；等它彻底下来再操作主页面。
+    if (!open) await wait(page, 1080);
+    return;
+  }
   if (open) {
     const toggle = page.locator('[data-act="drawer-toggle"]:visible').first();
     await toggle.click();
@@ -39,6 +43,18 @@ export async function ensureDrawer(page, open) {
   }
   // Closing has a 0.9s slide-out plus a 950ms `closing` cleanup timer; wait it fully out.
   await wait(page, open ? 900 : 1080);
+  if (!open && (await page.locator('.mobile-dock').count())) {
+    await page.locator('.mobile-dock').waitFor({ state: 'visible', timeout: 4000 }).catch(() => {});
+  }
+}
+
+/** Click the visible “写判决书” (mobile dock or desktop header), never the hidden drawer footer. */
+export async function openDeduction(page) {
+  const dock = page.locator('.mobile-dock [data-act="verdict"]:visible');
+  if (await dock.count()) { await dock.first().click(); await wait(page, 220); return; }
+  const top = page.locator('.case-top-right [data-act="verdict"]:visible');
+  if (await top.count()) { await top.first().click(); await wait(page, 220); return; }
+  await page.locator('[data-act="verdict"]:visible').last().click(); await wait(page, 220);
 }
 
 export async function lookAtAllPlaces(page) {
@@ -51,6 +67,24 @@ export async function lookAtAllPlaces(page) {
     if (await look.count()) {
       await look.first().click();
       await wait(page, 230);
+    }
+    await closeModal(page);
+    if (!(await drawerOpen(page))) await ensureDrawer(page, true);
+    await handleEvent(page);
+  }
+}
+
+/** Survey all five places once (5h); each survey may also yield randomly placed evidence. */
+export async function surveyAllPlaces(page) {
+  for (let L = 0; L < 5; L++) {
+    const card = page.locator(`.place-card[data-l="${L}"]`);
+    if (!(await card.count())) continue;
+    await card.click();
+    await wait(page, 120);
+    const go = page.locator(`[data-act="survey-go"][data-l="${L}"]:visible`);
+    if (await go.count()) {
+      await go.first().click();
+      await wait(page, 300);
     }
     await closeModal(page);
     if (!(await drawerOpen(page))) await ensureDrawer(page, true);
@@ -76,10 +110,11 @@ export async function askPeople(page, count = 3, start = 0) {
   }
 }
 
-/** Look around all five places and ask three people. Free look + 3h asking. */
+/** Look + survey all five places and ask three people: free look + 5h survey + 3h asking = 8h. */
 export async function investigate(page, { ask = 3 } = {}) {
   await ensureDrawer(page, true);
   await lookAtAllPlaces(page);
+  await surveyAllPlaces(page);
   await askPeople(page, ask);
   await ensureDrawer(page, false);
   await wait(page, 180);
@@ -122,8 +157,7 @@ export async function fillCorrectDeduction(page) {
 export async function solveCase(page, { ask = 3, screenshot } = {}) {
   await investigate(page, { ask });
   const evidenceCount = await page.locator('.evidence-card').count();
-  await page.locator('[data-act="verdict"]:visible').first().click();
-  await wait(page, 220);
+  await openDeduction(page);
   const ans = await fillCorrectDeduction(page);
   if (screenshot) await screenshot('deduction-filled');
   await page.locator('[data-act="deduct-go"]').click();
@@ -131,9 +165,10 @@ export async function solveCase(page, { ask = 3, screenshot } = {}) {
   const err = await page.locator('.deduct-error').innerText().catch(() => '');
   if (err) throw new Error('deduction error: ' + err);
   if (!(await page.locator('.verdict-modal').count())) throw new Error('verdict modal missing after deduct-go');
-  await page.locator('[data-act="verdict-kind"][data-kind="accuse"]').click();
+  const verdictKind = ans.correctVerdict === 'suspend' ? 'suspend' : 'accuse';
+  await page.locator(`[data-act="verdict-kind"][data-kind="${verdictKind}"]`).click();
   await wait(page, 90);
-  if (!(await page.locator('.verdict-choice.selected').count())) throw new Error('culprit was not preselected');
+  if (verdictKind === 'accuse' && !(await page.locator('.verdict-choice.selected').count())) throw new Error('culprit was not preselected');
   await page.locator('[data-act="verdict-confirm"]').click();
   await wait(page, 500);
   if (!(await page.locator('.archive-page').count())) throw new Error('archive page missing');

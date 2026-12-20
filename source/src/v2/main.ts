@@ -21,7 +21,10 @@ declare global {
     __v2SaveNow?: () => void;
     __v2AppBackground?: (hidden: boolean) => void;
     __v2HandleBack?: () => boolean;
-    __v2test?: { answers(): unknown; audioState(): unknown };
+    __v2test?: {
+      answers(): unknown; audioState(): unknown; placements(): unknown;
+      allPlacements(): unknown; caseInfo(): unknown; achievementState(): unknown;
+    };
   }
 }
 
@@ -48,6 +51,8 @@ let deduction: { time: number | null; scene: number | null; special?: number | n
 let deductionError = '';
 let modalWasOpen = false;
 let modalScrollY = 0;
+/** 判后追问花掉了跨天的时间：等玩家关闭当前对话后，再进入下一案。 */
+let pendingPostAdvance: number | null = null;
 function resetDeduction(): void {
   deduction = { time: null, scene: null, special: null, evidence: null, method: null, culprit: null, timeline: [], hintTarget: null, hintLevel: 0 };
   deductionError = '';
@@ -99,13 +104,13 @@ interface EvidenceDef {
 const CASE_EVIDENCE: Record<string, EvidenceDef[]> = {
   well: [
     { id: 'well-page', name: '被撕的账页', desc: '账页边缘留着撕痕，数目停在“七百四十”。', source: { kind: 'ask', p: 0 }, key: true },
-    { id: 'well-bowl', name: '井台边的药碗', desc: '碗底残着乌头碱的苦味，碗沿只有死者自己的指纹。', source: { kind: 'scene' } },
+    { id: 'well-bowl', name: '药碗', desc: '碗底残着乌头碱的苦味，碗沿只有死者自己的指纹。', source: { kind: 'scene' } },
     { id: 'well-shoe', name: '沾泥的棉鞋', desc: '鞋底沾着石场旧路的白灰，和账页上的灰一样。', source: { kind: 'scene' } },
     { id: 'well-ticket', name: '半张粮票', desc: '粮票被井水泡皱了，背面写着别人的名字，和本案对不上。', source: { kind: 'scene' } },
     { id: 'well-abacus', name: '旧算盘', desc: '算盘珠上全是灰，最后几档却被人摸得发亮。', source: { kind: 'ask', p: 0 } },
   ],
   moved: [
-    { id: 'moved-key', name: '车库钥匙', desc: '钥匙在死者口袋里，锁孔却没有撬痕。', source: { kind: 'scene' }, key: true },
+    { id: 'moved-key', name: '带编号的钥匙', desc: '钥匙在死者口袋里，锁孔却没有撬痕。', source: { kind: 'scene' }, key: true },
     { id: 'moved-drag', name: '拖痕照片', desc: '拖痕从车库一直延伸到另一处地面。', source: { kind: 'M' } },
     { id: 'moved-sack', name: '空麻袋', desc: '袋口沾着煤气味道，印着粮站旧字。', source: { kind: 'scene' } },
     { id: 'moved-straw', name: '车斗稻草', desc: '稻草底下有煤灰，也有几粒不属于车库的谷壳。', source: { kind: 'scene' } },
@@ -115,7 +120,7 @@ const CASE_EVIDENCE: Record<string, EvidenceDef[]> = {
   two: [
     { id: 'two-letter', name: '两封自首信', desc: '两封信同一个笔迹，一封替另一封顶罪。', source: { kind: 'ask', p: 0 }, key: true },
     { id: 'two-rope', name: '半截麻绳', desc: '绳结打法不是一个人惯用的手法。', source: { kind: 'scene' } },
-    { id: 'two-print', name: '书房脚印', desc: '脚印从书房退到门口，没有再进去。', source: { kind: 'scene' } },
+    { id: 'two-print', name: '门口的脚印', desc: '一串脚印从屋里退到门口，没有再进去。', source: { kind: 'scene' } },
     { id: 'two-tea', name: '半杯凉茶', desc: '茶杯沿只有一个人的唇印，茶早就凉透了。', source: { kind: 'scene' } },
   ],
   seventh: [
@@ -128,9 +133,9 @@ const CASE_EVIDENCE: Record<string, EvidenceDef[]> = {
   ],
   cabinet: [
     { id: 'cabinet-paper', name: '烧焦的纸片', desc: '纸片背面还看得见“第七个名字”几个字。', source: { kind: 'M' }, key: true },
-    { id: 'cabinet-key', name: '后院柜子钥匙', desc: '钥匙上的划痕是新的，锁却被撬过。', source: { kind: 'ask', p: 0 } },
+    { id: 'cabinet-key', name: '柜子钥匙', desc: '钥匙上的划痕是新的，锁却被撬过。', source: { kind: 'ask', p: 0 } },
     { id: 'cabinet-lung', name: '验尸单', desc: '肺里没有烟，人是死后才被烧的。', source: { kind: 'scene' } },
-    { id: 'cabinet-shoe', name: '柜脚边的鞋', desc: '鞋底沾着后院泥，尺码却比死者大一号。', source: { kind: 'M' } },
+    { id: 'cabinet-shoe', name: '沾泥的鞋', desc: '鞋底沾着后院的泥，尺码却比死者大一号。', source: { kind: 'M' } },
     { id: 'cabinet-ash', name: '后院冷灰', desc: '灰里夹着一小块没烧透的布，和柜里的卷宗皮一样。', source: { kind: 'M' } },
   ],
   lastpage: [
@@ -173,7 +178,7 @@ const CASE_RECON: Record<string, string[]> = {
   ],
   two: [
     '两封自首信只有一个笔迹，却有两个人按了手印。真正动手的人写了第一封，第二封是替罪的人抄的。',
-    '半截麻绳和书房脚印对不上，说明有人只在门口站过，没有进书房。',
+    '半截麻绳和门口的脚印对不上，说明有人只在门口站过，没有进屋。',
   ],
   seventh: [
     '救济粮表上第七个名字被刮掉，不是写错，是有人不想让这个名字继续领粮。',
@@ -184,8 +189,8 @@ const CASE_RECON: Record<string, string[]> = {
     '柜子第三层夹层里的旧卷宗不是“失踪”，是有人把十二年前的名单藏了起来。烧焦的纸片只是没烧干净的一角。',
   ],
   lastpage: [
-    '茶里的乌头碱不是韩素梅自己放进去的。她等的是邵明远——十二年前那笔“善后款”的取款签名，是他代签的；存单上却写着石场死者的名字。',
-    '韩德福替他把客厅后窗的插销拨开，又在抽屉上做了撬痕；罗秀英针线篮里那只茶碗，是有人趁她低头量衣时放进去的。程砚秋的胶片和柳月娥的接生记录，才让那页被撕掉的底册重新开口。',
+    '茶里的乌头碱不是韩素梅自己放进去的。她等的是那个替她取过旧存单的人——十二年前那笔“善后款”的取款签名是他代签的；存单上却写着石场死者的名字。',
+    '有人替他把客厅后窗的插销拨开，又在抽屉上做了撬痕；裁缝铺针线篮里那只茶碗，是有人趁人低头量衣时放进去的。有人留下的胶片和接生记录，才让那页被撕掉的底册重新开口。',
   ],
 };
 
@@ -350,40 +355,52 @@ function timeMeter(): string {
 
 function evidenceDefs(c: V2Case): EvidenceDef[] {
   const id = CASE_SCRIPTS[c.id]?.id ?? '';
-  return CASE_EVIDENCE[id] ?? [];
-}
-
-/** Where a piece of evidence physically comes from (M falls back to the scene when the body was not moved). */
-function evidenceSourceLoc(def: EvidenceDef, c: V2Case): number | null {
-  if (def.source.kind === 'scene') return c.picked.c.scene;
-  if (def.source.kind === 'M') return c.picked.c.M >= 0 ? c.picked.c.M : c.picked.c.scene;
-  return null;
-}
-
-function evidenceAtPlace(c: V2Case, L: number): EvidenceDef[] {
-  return evidenceDefs(c).filter((d) => evidenceSourceLoc(d, c) === L && c.evidence.includes(d.id));
-}
-
-function evidenceFromPerson(c: V2Case, p: number): EvidenceDef[] {
-  return evidenceDefs(c).filter((d) => d.source.kind === 'ask' && d.source.p === p && c.evidence.includes(d.id));
+  // 换人后，证物名称/说明里提到的旧人物姓名也随本案的 castAliases 一起替换。
+  return (CASE_EVIDENCE[id] ?? []).map((d) => ({ ...d, name: castify(c, d.name), desc: castify(c, d.desc) }));
 }
 
 /**
- * Evidence is only collected from actually-explored ground:
- *  - looking around a place (free, once), or a successful trace sample there;
- *  - asking a person who carries it.
- * A null trace ("没查到可核对的人") must NOT silently produce evidence.
+ * 每案物证线索在开局时随机分配：每件物证落在哪个地点、由“随便看看”（不花时间）
+ * 还是“盘查”（1 小时）找到，都是本局随机；并且保证两种方式都至少各有两条线索。
+ * 分配会写进案件存档，读档后不变。
+ */
+function ensureEvidencePlace(c: V2Case): void {
+  const defs = CASE_EVIDENCE[CASE_SCRIPTS[c.id]?.id ?? ''] ?? [];
+  if (!defs.length) { c.evidencePlace = c.evidencePlace ?? {}; return; }
+  if (c.evidencePlace && defs.every((d) => c.evidencePlace![d.id])) return;
+  const n = defs.length;
+  const lookCount = n >= 4 ? 2 + Math.floor(Math.random() * (n - 3)) : Math.max(1, n - 1);
+  const modes: Array<'look' | 'survey'> = Array.from({ length: n }, (_, i) => (i < lookCount ? 'look' : 'survey'));
+  for (let i = modes.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [modes[i], modes[j]] = [modes[j]!, modes[i]!]; }
+  const order = [...defs];
+  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j]!, order[i]!]; }
+  const locBag: number[] = [];
+  while (locBag.length < n) {
+    const batch = [0, 1, 2, 3, 4];
+    for (let i = batch.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [batch[i], batch[j]] = [batch[j]!, batch[i]!]; }
+    locBag.push(...batch);
+  }
+  const place: Record<string, { loc: number; mode: 'look' | 'survey' }> = {};
+  order.forEach((d, i) => { place[d.id] = { loc: locBag[i]!, mode: modes[i]! }; });
+  c.evidencePlace = place;
+}
+
+function evidenceAtPlace(c: V2Case, L: number): EvidenceDef[] {
+  return evidenceDefs(c).filter((d) => c.evidencePlace?.[d.id]?.loc === L && c.evidence.includes(d.id));
+}
+
+/**
+ * 物证只能由本局分配到该地点的探索方式取得：看门窗和地面（free）或盘查（1h）。
+ * 盘查失败（没有查到可核对的人）不等于白查：该地点若分到盘查线索，仍会找到物证并在盘查页显示。
+ * 询问只得到口供/行踪，不直接给物证。
  */
 function syncEvidence(c: V2Case): EvidenceDef[] {
-  const traced = (L: number): boolean => c.session.traces[L] !== undefined && c.session.traces[L] !== null;
-  const seen = (L: number): boolean => c.looked.includes(L) || traced(L);
+  ensureEvidencePlace(c);
   const added: EvidenceDef[] = [];
   for (const def of evidenceDefs(c)) {
-    const got = def.source.kind === 'scene'
-      ? seen(c.picked.c.scene)
-      : def.source.kind === 'M'
-        ? seen(c.picked.c.M >= 0 ? c.picked.c.M : c.picked.c.scene)
-        : c.spoken.includes(def.source.p);
+    const p = c.evidencePlace?.[def.id];
+    if (!p) continue;
+    const got = p.mode === 'look' ? c.looked.includes(p.loc) : c.session.traces[p.loc] !== undefined;
     if (got && !c.evidence.includes(def.id)) {
       c.evidence.push(def.id);
       added.push(def);
@@ -401,7 +418,7 @@ const ACH = [
   { id: 'bury', title: '柜子第三层', desc: '压下至少一案。', hidden: false },
   { id: 'two', title: '两本卷宗', desc: '结掉两案。', hidden: false },
   { id: 'all', title: '六日之内', desc: '六案全结。', hidden: false },
-  { id: 'archive', title: '暂时归档', desc: '把一案放回柜子。', hidden: false },
+  { id: 'archive', title: '卷宗归档', desc: '判完一案，把卷宗归档。', hidden: false },
   { id: 'clue', title: '纸条', desc: '接受一条意外线索。', hidden: false },
   { id: 'lore', title: '旧事', desc: '读过三页小镇旧事。', hidden: true },
   { id: 'death', title: '没能走出', desc: '死在小镇。', hidden: true },
@@ -411,7 +428,37 @@ const ACH = [
   { id: 'lastpage', title: '最后一页', desc: '写下最后一页判决。', hidden: false },
   { id: 'witness', title: '替人说话', desc: '在第四案听了街坊的说法。', hidden: false },
   { id: 'missing', title: '不见的人', desc: '看见第五天消失的那个人。', hidden: true },
+  { id: 'finish', title: '交卷', desc: '走到任期结束，交出卷宗。', hidden: false },
 ];
+
+/** 试玩版只展示本版可达成的成就，并把“六日/六案”文案换成“两日/两案”。 */
+function visibleAch(): typeof ACH {
+  const hiddenInDemo = new Set(['truth', 'lastpage', 'witness', 'missing']);
+  return ACH.filter((a) => !(DEMO && hiddenInDemo.has(a.id))).map((a) => {
+    if (!DEMO) return a;
+    if (a.id === 'all') return { ...a, title: '两日之内', desc: '两案全结。' };
+    if (a.id === 'order') return { ...a, title: '铁面', desc: '两案全对。' };
+    return a;
+  });
+}
+
+function achievementIds(): Set<string> {
+  return new Set([...(record?.achievements ?? []), ...game.achievements]);
+}
+
+function achievedCount(): number {
+  const ids = achievementIds();
+  return visibleAch().filter((a) => ids.has(a.id)).length;
+}
+
+/** 把当前这局新解锁的成就、结局写回长期记录，供成就面板、封面计数与结局统计共用同一份数据。 */
+function syncRecordMeta(): void {
+  const base = record ?? { loop: game.loop, endings: [], achievements: [], lastRun: null };
+  const achievements = [...new Set([...(base.achievements ?? []), ...game.achievements])];
+  const endings = [...new Set([...(base.endings ?? []), ...(game.ending ? [game.ending] : [])])];
+  record = { ...base, loop: Math.max(base.loop ?? 1, game.loop), achievements, endings };
+  persistRecord();
+}
 
 function quoteText(s: string): string {
   const t = s.trim();
@@ -544,7 +591,7 @@ function menu(): void {
         <button class="btn btn-paper" data-act="music">${musicOn ? '音乐：开' : '音乐：关'}</button>
       </div>
       <p class="menu-foot">${DEMO ? '试玩两天 · 完整版共六日' : '任期六天 · 交卷日期在即'}</p>
-      ${record?.lastRun ? `<p class="menu-foot small">上次结算：${esc((() => { const e = (record.lastRun as { ending?: string }).ending; return e === 'demo' ? '试玩结束' : (e ?? '未记录'); })())} · 成就 ${record.achievements?.length ?? 0} / ${ACH.length}</p>` : ''}
+      ${record?.lastRun ? `<p class="menu-foot small">上次结算：${esc((() => { const e = (record.lastRun as { ending?: string }).ending; return e === 'demo' ? '试玩结束' : (e ?? '未记录'); })())} · 成就 ${achievedCount()} / ${visibleAch().length}</p>` : ''}
       <p class="menu-foot small music-credit">音乐：Yottabyte1024 / The Cynic Project / Tsorthan Grove（CC BY-SA 3.0 / CC0）</p>
       <p class="menu-foot small">3D 场景：Poly Haven（CC0） · 备用矢量：rejon《Guangzhou Houses》（Public Domain）</p>
     </main>`;
@@ -634,6 +681,7 @@ function casePage(): void {
   const script = CASE_SCRIPTS[c.id]!;
   const cast = c.cast.map((_, p) => person(c, p));
   const people = Array.from({ length: 5 }, (_, p) => {
+    if (postMode && game.convicted.includes(c.cast[p]!)) return '';
     const prof = cast[p]!;
     const claim = s.claims[p];
     const ref = s.refutation(p);
@@ -662,13 +710,13 @@ function casePage(): void {
       <div class="person-head">${avatar(prof)}<div><h3>${esc(prof.name)}</h3><p>${esc(prof.role)}</p></div>${refuted ? '<span class="stamp">证伪</span>' : ''}</div>
       <p class="person-line">${postMode ? (postTalked ? '判决之后，他说过了。' : '判决之后，他还没开口。') : asked ? `“${esc(LOCS[claim!])}。”` : spoken ? '他开过口，但没说他那晚在哪。' : '还没有开口。'}</p>
       <p class="person-motive">${postMotive}</p>
-      ${!postMode && asked ? `<p class="person-claim">${refuted ? (ref!.kind === 'elsewhere' ? `${esc(LOCS[ref!.loc])}的物证里有${esc(prof.name)}。` : `${esc(LOCS[claim!])}的名单里没有${esc(prof.name)}。`) : '说法还没有被物证推翻。'}</p>` : ''}
+${!postMode && asked ? `<p class="person-claim">${refuted ? (ref!.kind === 'elsewhere' ? `${esc(LOCS[ref!.loc])}的盘查名单里有${esc(prof.name)}。` : `${esc(LOCS[claim!])}的盘查名单里没有${esc(prof.name)}。`) : '说法还没有和盘查名单对上。'}</p>` : ''}
     </article>`;
   }).join('');
   const places = LOCS.map((loc, L) => {
     const tr = s.traces[L];
     const names = tr && tr.length ? tr.map((p) => personName(c, p)).join('、') : '';
-    const state = tr === undefined ? '未查' : tr === null ? '没查到人 · 可看现场物证' : names ? `名单：${names}` : '名单是空的';
+    const state = tr === undefined ? '未查' : tr === null ? '没查到人 · 可看/盘查物证' : names ? `盘查名单：${names}` : '盘查名单是空的';
     const tut = game.tutorial && game.tutorialStep === 2 && L === 0 ? ' tut' : '';
     return `<article class="place-card${tut}" data-act="place" data-l="${L}">
       <div class="place-head">${locArt(L)}<h3>${esc(loc)}</h3><span>${L === c.picked.c.scene ? '发现地' : ''}</span></div>
@@ -676,17 +724,20 @@ function casePage(): void {
       <button class="btn btn-paper btn-sm" data-act="place" data-l="${L}">${tr === undefined ? '查看 / 盘查 · 1 小时' : '查看记录'}</button>
     </article>`;
   }).join('');
-  const leads = game.leads(c).map((l) => `<div class="lead"><span>${esc(l.source)}</span><p>${annotate(l.text)}</p></div>`).join('');
+  const leads = game.leads(c).map((l) => `<div class="lead"><span>${esc(l.source)}</span><p>${annotate(castify(c, l.text))}</p></div>`).join('');
   const evDefs = evidenceDefs(c);
   const evGot = evDefs.filter((d) => c.evidence.includes(d.id));
   const askedCount = s.claims.filter((x) => x !== null).length;
   const surveyedCount = s.traces.filter((x) => x !== undefined).length;
   const method = CASE_METHODS[script.id] ?? '';
+  // 已判刑的人不应再出现在当前案页的日志里（旧案里提到他的名字也过滤掉）。
+  const footLogs = game.log.filter((l) => !game.convicted.some((i) => l.includes(TOWN[i]!.name)));
   const brief = CASE_BRIEFS[script.id]!;
   const briefSection = (title: string, lines: string[]): string =>
     `<section class="brief-section"><h3>${title}</h3>${lines.map((x) => `<p>${annotate(castify(c, x))}</p>`).join('')}</section>`;
   const briefHtml = `${briefSection('案发之前', brief.before)}${briefSection('案发当时', brief.during)}${briefSection('案发之后', brief.after)}`;
   const castCards = cast.map((p, idx) => {
+    if (postMode && game.convicted.includes(c.cast[idx]!)) return '';
     const knowledge = c.knowledge[idx];
     return `<article class="cast-card">
     <div class="cast-head">${avatar(p)}<div><h3>${esc(p.name)}</h3><p>${esc(p.role)} · ${p.age} 岁</p></div></div>
@@ -738,14 +789,14 @@ function casePage(): void {
         <div class="leads">${leads}</div>
         <h3 class="sec-title">物证</h3>
         <p class="method-line">本案破法：${esc(method)}</p>
-        ${evGot.length ? `<div class="evidence-grid">${evGot.map((d) => `<article class="evidence-card"><div class="evidence-head"><b>${esc(d.name)}</b></div><p>${annotate(d.desc)}</p></article>`).join('')}</div>` : '<p class="evidence-empty">还没有取得物证。盘查现场、问人时留意随身物件。</p>'}
-        <footer class="case-foot"><span>${game.log.slice(-4).map(esc).join(' · ')}</span>${reviewMode || postMode ? '' : '<div class="foot-actions"><button class="btn btn-paper btn-sm" data-act="wait">等到明天</button></div>'}</footer>
+        ${evGot.length ? `<div class="evidence-grid">${evGot.map((d) => `<article class="evidence-card"><div class="evidence-head"><b>${esc(d.name)}</b></div><p>${annotate(d.desc)}</p></article>`).join('')}</div>` : '<p class="evidence-empty">还没有取得物证。看门窗和地面、盘查现场时留意物证线索（每案随机分布）。</p>'}
+        <footer class="case-foot"><span>${footLogs.slice(-4).map(esc).join(' · ')}</span>${reviewMode || postMode ? '' : '<div class="foot-actions"><button class="btn btn-paper btn-sm" data-act="wait">等到明天</button></div>'}</footer>
       </article>
     </main>
     <div class="drawer-backdrop ${drawerOpen ? 'show' : ''}" data-act="drawer-close"></div>
       <aside class="action-drawer ${drawerOpen ? 'open' : ''}" ${drawerOpen ? '' : 'inert'}>
         <header class="drawer-head"><div><p class="eyebrow">${postMode ? '判决之后' : '调查'}</p><h2>${postMode ? '人物' : '人 / 地方'}</h2></div><button class="modal-x" data-act="drawer-close">关闭</button></header>
-        <p class="drawer-hint">${postMode ? '点一个人，听听判决之后他怎么说。每问一次花 1 小时。' : '问人花 1 小时，查地方花 1 小时；追问、对质不花。关掉调查，卷宗还在这里。'}</p>
+        <p class="drawer-hint">${postMode ? '点一个人，听听判决之后他怎么说。每问一次花 1 小时。' : '问人花 1 小时，盘查花 1 小时；“看门窗和地面”每处免费一次。物证线索随机分布在“看”和“盘查”里；追问、对质不花。'}</p>
         ${postMode ? '' : `<div class="drawer-progress"><span>已问 <b>${askedCount}</b> / 5</span><span>已查 <b>${surveyedCount}</b> / 5</span><span>物证 <b>${evGot.length}</b> 件</span></div>`}
         ${postMode ? `<h3 class="drawer-sec">人</h3>${people}<h3 class="drawer-sec">镇上的人</h3>${locals}` : `<h3 class="drawer-sec">人</h3>${people}<h3 class="drawer-sec">地方</h3>${places}<h3 class="drawer-sec">镇上的人</h3><p class="drawer-hint">他们不是案子里的人；问问街上的风声，也要花时间。</p>${locals}`}
         <footer class="drawer-foot">${postMode ? '' : '<button class="btn btn-seal btn-sm" data-act="verdict">写判决书</button><button class="btn btn-paper btn-sm" data-act="wait">等到明天</button>'}</footer>
@@ -777,7 +828,7 @@ function snapshotRun(): unknown {
 }
 
 function persistRecord(): void {
-  if (!record) return;
+  if (!record || testMode) return;
   if (window.v2Record) void window.v2Record.save(record as unknown as Parameters<NonNullable<typeof window.v2Record>['save']>[0]).catch(() => {});
   else {
     try { localStorage.setItem('testimony.v2.record', JSON.stringify(record)); } catch { /* ignore */ }
@@ -785,7 +836,7 @@ function persistRecord(): void {
 }
 
 function saveProgress(): void {
-  if (testMode || !game || game.over) return;
+  if (!game || game.over) return;
   if (screen !== 'case' && screen !== 'archive') return;
   const base = record ?? {
     loop: game.loop,
@@ -797,9 +848,12 @@ function saveProgress(): void {
     ...base,
     loop: game.loop,
     achievements: [...new Set([...(base.achievements ?? []), ...game.achievements])],
+    endings: [...new Set([...(base.endings ?? []), ...(game.ending ? [game.ending] : [])])],
     run: snapshotRun(),
   };
   record = next;
+  // 测试模式不落盘，但内存里的成就/操作记录也要与当前局同步，面板与结局统计才一致。
+  if (testMode) return;
   if (window.v2Record) void window.v2Record.save(next as Parameters<NonNullable<typeof window.v2Record>['save']>[0]).catch(() => {});
   else {
     try { localStorage.setItem('testimony.v2.record', JSON.stringify(next)); } catch { /* ignore */ }
@@ -894,6 +948,7 @@ function restoreRun(snap: unknown): void {
   };
   screen = saved.screen === 'archive' ? 'archive' : 'case';
   modal = null;
+  pendingPostAdvance = null;
   modalWasOpen = false;
   drawerOpen = false;
   reviewMode = false;
@@ -963,6 +1018,15 @@ function render(): void {
   else if (screen === 'board') board();
   else casePage();
   if (closedModal) window.scrollTo(0, modalScrollY);
+}
+
+/** 关闭当前弹窗/对话后，才处理被推迟的跨天/下一案跳转。 */
+function closeModalAndResume(): void {
+  const prevDay = pendingPostAdvance;
+  pendingPostAdvance = null;
+  modal = null;
+  if (prevDay !== null && maybeShowNextCase(prevDay)) return;
+  render();
 }
 
 function openModal(m: NonNullable<Modal>): void {
@@ -1068,6 +1132,7 @@ function renderModal(): void {
     title = page.title;
     body = `<div class="lore-modal">${page.lines.map((x)=>`<p>${annotate(x)}</p>`).join('')}<button class="btn btn-paper" data-act="close">合上</button></div>`;
     game.visitLore(page.id);
+    syncRecordMeta();
   } else if (modal.kind === 'talk') {
     body = talkBody(modal.p);
   } else if (modal.kind === 'saves') {
@@ -1104,9 +1169,10 @@ function renderModal(): void {
   } else if (modal.kind === 'event') {
     const ev = game.pending[0];
     if (!ev) { modal = null; render(); return; }
-    title = ev.event.title;
-    body = `<div class="event-modal"><p class="eyebrow">意外</p><h2>${esc(ev.event.title)}</h2><p>${esc(ev.event.text)}</p>
-      <div class="choices">${ev.event.choices.map((ch,i)=>`<button class="choice" data-act="event-choice" data-i="${i}"><b>${String.fromCharCode(65+i)}</b>${esc(ch.label)}</button>`).join('')}</div></div>`;
+    const ec = game.cases[ev.caseId] ?? game.current;
+    title = castify(ec, ev.event.title);
+    body = `<div class="event-modal"><p class="eyebrow">意外</p><h2>${esc(castify(ec, ev.event.title))}</h2><p>${esc(castify(ec, ev.event.text))}</p>
+      <div class="choices">${ev.event.choices.map((ch,i)=>`<button class="choice" data-act="event-choice" data-i="${i}"><b>${String.fromCharCode(65+i)}</b>${esc(castify(ec, ch.label))}</button>`).join('')}</div></div>`;
   } else if (modal.kind === 'confirm') {
     body = confirmBody(modal.action, modal.id);
   } else if (modal.kind === 'ach') {
@@ -1114,7 +1180,7 @@ function renderModal(): void {
     title = '成就';
   } else if (modal.kind === 'help') {
     title = '怎么玩';
-    body = `<div class="help-modal"><p>${DEMO ? '试玩版开放前两天、前两案，共 20 个小时。' : '六天，六十个小时。'}问人 / 查地方各花 1 小时；追问、对质、核对自首、写判决不花时间。</p><p>点人打开对话；点地方可以盘查，也可以不花时间“看门窗和地面”。“看”能发现现场物证；询问会取得随身物证。取得物证时会在当场显示，并记入卷宗。</p><p>推演只能敲定一次。敲定后不能修改，接下来选择怎么结案；确认判决后立刻归档。还原程度（对上的项 / 全部项）越高，判决后深究案件越省时间（最多原价，最少 30 分钟）。</p><p>因超时归档的案件，可以在案后第一天花 5 小时、第二天花 3 小时重新开启；重开后不再限时，继续问人、盘查照常花时间。重开旧案时，当前案会暂停，等旧案判决后再回来。</p><p>每天开始时可能发生意外事件，三选一；有些选择会给你线索，有些会浪费时间，极少数会要你的命。</p><p>案件原貌、当天真实去向与人物支线，不在单案归档时公布，而在全部任期结束后的“完整剧情”里一起展开。</p><p>推演里的提示不会替你说出没查到的内容：线索不够时，会先让你回卷宗补查；线索够了才逐层给提示。提示不花时间。</p><p>带虚线的词是旧时说法或案子里的物件，光标停上去能看到简略解释。</p><p>“等到明天”会跳过今天剩下的时间；如果手头的案子还没判，它会按存疑归档。交卷前也会再确认一次。应用切到后台会暂停音乐，并在退到后台或离开前强制保存进度。</p>${MOBILE ? '' : '<p class="help-keys">快捷键：<b>D</b> 调查 · <b>V</b> 写判决书 · <b>M</b> 音乐 · <b>?</b> 玩法 · <b>Esc</b> 关闭</p>'}${DEMO ? '<p class="ng-line">完整版包含六天、六案，以及判决之后对每个人的追问。</p>' : ''}<button class="btn btn-seal" data-act="close">知道了</button></div>`;
+    body = `<div class="help-modal"><p>${DEMO ? '试玩版开放前两天、前两案，共 20 个小时。' : '六天，六十个小时。'}问人 / 查地方各花 1 小时；追问、对质、核对自首、写判决不花时间。</p><p>点人打开对话；点地方可以盘查（1 小时），也可以不花时间“看门窗和地面”（每个地方免费看一次）。<b>每案的物证线索会在开局随机分布在“看”和“盘查”里：两种方式都可能找到物证</b>，找到时会在盘查页当场显示，并记入卷宗。询问只得到口供和行踪，不会直接给物证。</p><p>盘查得到的“盘查名单”是当夜在那个地方查到的人；它和现场物证是两回事。说法和名单对不上时，可以拿名单与人对质。</p><p>推演只能敲定一次。敲定后不能修改，接下来选择怎么结案；确认判决后立刻归档。还原程度（对上的项 / 全部项）越高，判决后深究案件越省时间（最多原价，最少 30 分钟）。</p><p>因超时归档的案件，可以在案后第一天花 5 小时、第二天花 3 小时重新开启；重开后不再限时，继续问人、盘查照常花时间。重开旧案时，当前案会暂停，等旧案判决后再回来。</p><p>每天开始时可能发生意外事件，三选一；有些选择会给你线索，有些会浪费时间，极少数会要你的命。</p><p>案件原貌、当天真实去向与人物支线，不在单案归档时公布，而在全部任期结束后的“完整剧情”里一起展开。</p><p>推演里的提示不会替你说出没查到的内容：线索不够时，会先让你回卷宗补查；线索够了才逐层给提示。提示不花时间。</p><p>带虚线的词是旧时说法或案子里的物件，光标停上去能看到简略解释。</p><p>“等到明天”会跳过今天剩下的时间；如果手头的案子还没判，它会按存疑归档。交卷前也会再确认一次。应用切到后台会暂停音乐，并在退到后台或离开前强制保存进度。</p>${MOBILE ? '' : '<p class="help-keys">快捷键：<b>D</b> 调查 · <b>V</b> 写判决书 · <b>M</b> 音乐 · <b>?</b> 玩法 · <b>Esc</b> 关闭</p>'}${DEMO ? '<p class="ng-line">完整版包含六天、六案，以及判决之后对每个人的追问。</p>' : ''}<button class="btn btn-seal" data-act="close">知道了</button></div>`;
   }
   app.innerHTML = `${screen === 'menu' ? '<div class="grain"></div>' : ''}<div class="modal-backdrop"><div class="modal-card ${modal.kind === 'verdict' ? 'verdict-paper' : ''}">${title?`<h2 class="modal-title">${esc(title)}</h2>`:''}<button class="modal-x" data-act="close">关闭</button>${body}</div></div>`;
 }
@@ -1128,14 +1194,14 @@ function talkBody(p: number): string {
   const ref = s.refutation(p);
   const asked = claim !== null;
   const turns = c.dialogue[p] ?? [];
-  const extra = ref ? `<p class="refute">${ref.kind==='elsewhere'?`${LOCS[ref.loc]}的物证里有他。`:`${LOCS[claim!]}的名单里没有他。`}</p>` : '';
+  const extra = ref ? `<p class="refute">${ref.kind==='elsewhere'?`${LOCS[ref.loc]}的盘查名单里有他。`:`${LOCS[claim!]}的盘查名单里没有他。`}</p>` : '';
   const choices: string[] = [];
   if (!asked) {
     choices.push(`<button class="choice" data-act="ask" data-p="${p}"><b>问</b>那天夜里，你在哪？<small>花 1 小时</small></button>`);
     if (!c.flavored.includes(p)) choices.push(`<button class="choice" data-act="flavor" data-p="${p}"><b>聊</b>从镇上的收成、家里、工作慢慢聊起。<small>（再看他最近在愁什么；花 1 小时）</small></button>`);
   } else {
     if (!c.followed.includes(p)) choices.push(`<button class="choice" data-act="follow" data-p="${p}"><b>追</b>那晚你还看见谁？<small>不花时间</small></button>`);
-    if (ref && !c.confronted.includes(p)) choices.push(`<button class="choice" data-act="confront" data-p="${p}"><b>对</b>把物证摊在他面前。<small>不花时间</small></button>`);
+    if (ref && !c.confronted.includes(p)) choices.push(`<button class="choice" data-act="confront" data-p="${p}"><b>对</b>把盘查名单摊在他面前。<small>不花时间</small></button>`);
     const cf = s.meta.confession;
     if (cf && cf.who === p && !s.confessionChecked) choices.push(`<button class="choice" data-act="examine"><b>核</b>核对自首。<small>不花时间</small></button>`);
     if (!c.flavored.includes(p)) choices.push(`<button class="choice" data-act="flavor" data-p="${p}"><b>聊</b>从镇上的收成、家里、工作慢慢聊起。<small>（再看他最近在愁什么；花 1 小时）</small></button>`);
@@ -1161,14 +1227,9 @@ function talkBody(p: number): string {
   const log = turns.map((t) => t.who === 'stage'
     ? `<p class="dialog-stage">${esc(t.text)}</p>`
     : `<div class="dialog-row ${t.who === 'you' ? 'you' : 'them'}"><span>${t.who === 'you' ? '你' : esc(prof.name)}</span><p>${annotate(t.text)}</p></div>`).join('');
-  const evidenceGain = evidenceFromPerson(c, p);
-  const gainHtml = evidenceGain.length
-    ? `<div class="evidence-gain"><p class="evidence-gain-title">取得物证</p>${evidenceGain.map((d) => `<div class="evidence-gain-item"><b>${esc(d.name)}</b><p>${annotate(d.desc)}</p></div>`).join('')}</div>`
-    : '';
   return `<div class="talk-modal"><div class="talk-head">${avatar(prof)}<div><h2>${esc(prof.name)}</h2><p>${esc(prof.role)}</p></div></div>
     ${game.priorFor(c,p) ? `<p class="prior-line">他看了你一眼：“上次在${esc(game.priorFor(c,p)!)}，你也是这么问的。”</p>` : game.loop > 1 ? `<p class="ng-line">${esc(prof.ng ?? '我是不是在哪见过你？')}</p>` : ''}
     <div class="dialogue-log">${log}</div>
-    ${gainHtml}
     ${extra}
     <div class="choices">${choices.join('')}</div></div>`;
 }
@@ -1247,7 +1308,7 @@ function placeBody(L: number): string {
   const s = c.session;
   const tr = s.traces[L];
   const names = tr && tr.length ? tr.map((p) => personName(c, p)).join('、') : '';
-  const state = tr === undefined ? '还没有盘查。' : tr === null ? '没有查到可核对的人。' : names ? `名单：${names}。` : '名单是空的。';
+  const state = tr === undefined ? '还没有盘查。' : tr === null ? '没有查到可核对的人。' : names ? `盘查名单：${names}。` : '盘查名单是空的。';
   const intro = [
     '你站在门口。屋里比外面冷，光线从窗纸后面透进来。',
     '地上有扫过的痕迹，桌脚的灰里留着一道印子。',
@@ -1256,9 +1317,9 @@ function placeBody(L: number): string {
   ][L % 4]!;
   const choices = tr === undefined
     ? `<button class="choice" data-act="survey-go" data-l="${L}"><b>查</b>开始盘查。<small>花 1 小时</small></button>
-       ${c.looked.includes(L) ? '' : `<button class="choice" data-act="place-flavor" data-l="${L}"><b>看</b>先看门窗和地面，找现场物证。<small>不花时间，只看一次</small></button>`}
+       ${c.looked.includes(L) ? '' : `<button class="choice" data-act="place-flavor" data-l="${L}"><b>看</b>看门窗和地面，找现场物证线索。<small>不花时间，每处只看一次</small></button>`}
        <button class="choice" data-act="close"><b>退</b>先不查这里。</button>`
-    : `${c.looked.includes(L) ? '' : `<button class="choice" data-act="place-flavor" data-l="${L}"><b>看</b>再看一遍门窗和地面，找现场物证。<small>不花时间，只看一次</small></button>`}
+    : `${c.looked.includes(L) ? '' : `<button class="choice" data-act="place-flavor" data-l="${L}"><b>看</b>看门窗和地面，找现场物证线索。<small>不花时间，每处只看一次</small></button>`}
        <button class="choice" data-act="close"><b>合</b>把这里记进卷宗。</button>`;
   const evidenceGain = evidenceAtPlace(c, L);
   const gainHtml = evidenceGain.length
@@ -1273,8 +1334,10 @@ function placeBody(L: number): string {
 }
 
 function townBody(): string {
-  return `<div class="town-modal"><p class="town-lede">城关镇十八个人。名册上只有名字、职业和年龄；他们各自瞒了什么，得听他们自己说，或者听街上的人说。</p>
-    <div class="town-grid">${TOWN.map((p) => {
+  const alive = TOWN.filter((_, i) => !game.convicted.includes(i));
+  return `<div class="town-modal"><p class="town-lede">城关镇${alive.length}个人。名册上只有名字、职业和年龄；他们各自瞒了什么，得听他们自己说，或者听街上的人说。${game.convicted.length ? '已经判刑的人，不在镇上了。' : ''}</p>
+    <div class="town-grid">${TOWN.map((p, i) => {
+      if (game.convicted.includes(i)) return '';
       const gone = game.day >= 5 && game.missing?.id === p.id;
       return `<article class="town-card${gone ? ' gone' : ''}">${avatar(p)}<div><h3>${esc(p.name)}</h3><p class="town-role">${esc(p.role)} · ${p.age} 岁</p><p>${gone ? '第五天起，不在镇上。' : '镇上的熟人。'}</p></div></article>`;
     }).join('')}</div>
@@ -1327,6 +1390,7 @@ function showArchive(v: Parameters<V2Game['judge']>[1]): void {
   archiveEp = ep;
   archiveVerdict = v;
   modal = null;
+  pendingPostAdvance = null;
   modalWasOpen = false;
   archiveWalkNote = '';
   document.body.classList.remove('modal-open');
@@ -1423,7 +1487,7 @@ function postVerdictLine(c: V2Case, prof: ReturnType<typeof person>): string {
   } else {
     base = '你把案子压下去了。以后别再问我。';
   }
-  const tail = POST_TAILS[prof.id] ?? '';
+  const tail = (prof as { postTail?: string }).postTail ?? POST_TAILS[prof.id] ?? '';
   return `“${base}${tail ? ` ${tail}` : ''}”`;
 }
 
@@ -1842,15 +1906,16 @@ function verdictBody(): string {
 }
 
 function achievementsBody(): string {
-  return `<div class="ach-grid">${ACH.map((a)=>{
-    const got = game.achievements.has(a.id) || record?.achievements?.includes(a.id);
+  const ids = achievementIds();
+  return `<div class="ach-grid">${visibleAch().map((a)=>{
+    const got = ids.has(a.id);
     return `<div class="ach ${got?'got':''}"><span class="ach-mark">${got?'✓':'?'}</span><div><b>${esc(a.hidden && !got ? '隐藏' : a.title)}</b><p>${esc(a.hidden && !got ? '继续查。' : a.desc)}</p></div></div>`;
   }).join('')}</div>`;
 }
 
 /** Ending story: key names and reveal phrases are marked red; no separate side-story pages. */
 function storyHighlight(text: string, c: V2Case): string {
-  let out = esc(text);
+  let out = esc(castify(c, text));
   const terms = new Set<string>();
   for (const p of [c.picked.c.culprit, c.picked.c.acc, c.picked.c.confessor, c.picked.c.z]) {
     if (p >= 0) terms.add(personName(c, p));
@@ -1957,26 +2022,33 @@ function endingReviewHtml(): string {
 }
 
 function renderEnding(): void {
+  pendingPostAdvance = null;
   modal = null;
   modalWasOpen = false;
   document.body.classList.remove('modal-open');
   document.documentElement.classList.remove('modal-open');
   const savedSlots = record?.slots;
+  const prevRecord = record;
   const nextRecord = game.record() as unknown as NonNullable<typeof record>;
+  nextRecord.achievements = [...new Set([...(prevRecord?.achievements ?? []), ...(nextRecord.achievements ?? [])])];
+  nextRecord.endings = [...new Set([...(prevRecord?.endings ?? []), ...(nextRecord.endings ?? [])])];
+  nextRecord.loop = Math.max(prevRecord?.loop ?? 1, nextRecord.loop ?? 1);
   nextRecord.slots = savedSlots;
   record = nextRecord;
   record.run = undefined;
   persistRecord();
   const lines = game.endingLines.length ? game.endingLines : ['六天到了。'];
   app.innerHTML = `<div class="grain"></div><main class="ending-page page-enter"><p class="eyebrow">一九七六 · 城关镇</p><h1>${game.isDemo ? '试玩结束' : '卷宗合上'}</h1><div class="ending-lines">${lines.map((l)=>`<p>${esc(l)}</p>`).join('')}</div>
-    <div class="ending-stats"><span>完成 ${game.cases.filter(c=>c.status==='solved').length} / ${game.cases.length}</span><span>成就 ${game.achievements.size}</span></div>
+    <div class="ending-stats"><span>完成 ${game.cases.filter(c=>c.status==='solved').length} / ${game.cases.length}</span><span>成就 ${achievedCount()} / ${visibleAch().length}</span></div>
     ${endingReviewHtml()}
     ${endingStoryHtml()}
     <div class="menu-actions"><button class="btn btn-seal" data-act="menu">回到封面</button><button class="btn btn-paper" data-act="ng">${game.isDemo ? '再玩一次' : '二周目'}</button></div></main>`;
 }
 
 async function startNew(loop = 1): Promise<void> {
+  pendingPostAdvance = null;
   game = new V2Game(loop, GAME_DAYS, GAME_CASES, QUERY.has('test'));
+  for (const id of record?.achievements ?? []) game.achievements.add(id);
   reviewMode = false;
   postMode = false;
   postAsked = [];
@@ -2136,7 +2208,7 @@ async function boot(): Promise<void> {
 document.addEventListener('keydown', (ev) => {
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (ev.key === 'Escape') {
-    if (modal) { modal = null; render(); return; }
+    if (modal) { closeModalAndResume(); return; }
     if (drawerOpen) { setDrawer(false); return; }
     return;
   }
@@ -2176,7 +2248,7 @@ document.addEventListener('click', async (ev) => {
   }
   if (act === 'new') { await startNew(1); return; }
   if (act === 'prologue-go') { screen='case'; musicTrack('case'); openIntro(0); return; }
-  if (act === 'ng') { await startNew((record?.loop ?? 1) + 1); game.achievements.add('loop2'); return; }
+  if (act === 'ng') { await startNew((record?.loop ?? 1) + 1); game.achievements.add('loop2'); syncRecordMeta(); return; }
   if (act === 'menu') { screen='menu'; modal=null; game.over=false; musicTrack('menu'); menu(); return; }
   if (act === 'board') { modal=null; board(); return; }
   if (act === 'open') { const id=Number(el.dataset.id); game.activeId=id; drawerOpen=false; const cc=game.cases[id]!; if (!cc.introSeen) openIntro(id); else { modal=null; casePage(); } return; }
@@ -2204,7 +2276,7 @@ document.addEventListener('click', async (ev) => {
   if (act === 'intro') { openModal({kind:'intro', id:game.activeId}); return; }
   if (act === 'lore') { openModal({kind:'lore', id:el.dataset.id!}); return; }
   if (act === 'lore-menu') { openModal({kind:'lore', id:'town'}); return; }
-  if (act === 'close') { modal=null; render(); return; }
+  if (act === 'close') { closeModalAndResume(); return; }
   if (act === 'help') { openModal({kind:'help'}); return; }
   if (act === 'ach') { openModal({kind:'ach'}); return; }
   if (act === 'music') { toggleMusic(); return; }
@@ -2370,16 +2442,16 @@ document.addEventListener('click', async (ev) => {
     const ref = c.session.refutation(p);
     const claimLoc = c.session.claims[p] !== null ? LOCS[c.session.claims[p]!] : '他说的那个地方';
     game.ensureTalk(c, p);
-    game.addTurn(c, p, 'you', '你的说法和物证对不上。');
+    game.addTurn(c, p, 'you', '你的说法和盘查名单对不上。');
     game.addTurn(c, p, 'them', prof.pressure ?? '“……”');
     const knowsConfront = c.whyAsked.includes(p) || (c.detailStage[p] ?? 0) >= 3;
-    const confrontLine = knowsConfront && prof.confrontKnown ? prof.confrontKnown : (prof.confront ?? '你信物证，就别信我。');
+    const confrontLine = knowsConfront && prof.confrontKnown ? prof.confrontKnown : (prof.confront ?? '你信名单，就别信我。');
     game.addTurn(c, p, 'them', confrontLine);
     game.addTurn(c, p, 'stage', ref
       ? ref.kind === 'elsewhere'
-        ? `物证：${LOCS[ref.loc]}的名单里有他，${claimLoc}没有。`
-        : `物证：${claimLoc}的名单里没有他。`
-      : '物证：他先前的说法不成立。');
+        ? `盘查：${LOCS[ref.loc]}的名单里有他，${claimLoc}没有。`
+        : `盘查：${claimLoc}的名单里没有他。`
+      : '盘查：他先前的说法不成立。');
     openModal({kind:'talk',p});
     return;
   }
@@ -2602,9 +2674,10 @@ document.addEventListener('click', async (ev) => {
     postTurns[key] = [...(postTurns[key] ?? []), { q, a: answer }];
     saveProgress();
     game.spend(cost);
-    if (maybeShowNextCase(prevDay)) return;
-    saveProgress();
     if (game.over) { renderEnding(); return; }
+    // 跨到下一案的时间了，但玩家还在看对方的回答：等关闭当前对话后再跳。
+    if (game.day > prevDay) pendingPostAdvance = prevDay;
+    saveProgress();
     if (game.pending.length) { openModal({ kind: 'event' }); return; }
     openModal({ kind: 'posttalk', p, b });
     return;
@@ -2687,6 +2760,10 @@ document.addEventListener('click', async (ev) => {
 function checkDeadline(): boolean {
   const c = game.current;
   if (game.over || !c || c.status !== 'active' || c.reopened || game.day <= c.startDay) return false;
+  // 时间刚好跨过下一案/归档线时，先把眼前这段对话或盘查结果留给玩家看完；
+  // 关闭弹窗后 render()/casePage() 会再次进入这里完成归档与跳转。
+  if (modal) return false;
+  pendingPostAdvance = null;
   game.missCase(c);
   postMode = false;
   reviewMode = false;
@@ -2714,6 +2791,7 @@ function checkDeadline(): boolean {
 
 
 function maybeShowNextCase(prevDay: number): boolean {
+  pendingPostAdvance = null;
   if (game.pausedStack.length) return false;
   if (game.day <= prevDay || game.over) return false;
   if (!game.current || game.current.status !== 'solved') return false;
@@ -2761,11 +2839,51 @@ if (testMode) {
     audioState() {
       return { has: Boolean(music), paused: music ? music.paused : null, background: appInBackground, musicOn };
     },
-    answers() {
+    placements() {
+      const c = game.current;
+      if (!c) return null;
+      ensureEvidencePlace(c);
+      return { ...(c.evidencePlace ?? {}) };
+    },
+    allPlacements() {
+      return game.cases.map((c) => {
+        ensureEvidencePlace(c);
+        return { id: c.id, title: c.title, place: { ...(c.evidencePlace ?? {}) } };
+      });
+    },
+    caseInfo() {
       const c = game.current;
       if (!c) return null;
       return {
         id: c.id,
+        title: c.title,
+        cast: c.cast.map((_, p) => personName(c, p)),
+        convicted: game.convicted.map((i) => TOWN[i]?.name ?? ''),
+        missing: game.missing?.name ?? null,
+        evidence: [...c.evidence],
+        clock: game.timeLabel(),
+        day: game.day,
+        slot: game.slot,
+      };
+    },
+    achievementState() {
+      const ids = achievementIds();
+      return {
+        game: [...game.achievements],
+        record: [...(record?.achievements ?? [])],
+        got: visibleAch().filter((a) => ids.has(a.id)).map((a) => a.id),
+        total: visibleAch().length,
+        endings: [...(record?.endings ?? [])],
+      };
+    },
+    answers() {
+      const c = game.current;
+      if (!c) return null;
+      ensureEvidencePlace(c);
+      return {
+        id: c.id,
+        arch: c.picked.c.arch,
+        correctVerdict: c.picked.c.arch === 'B' ? 'suspend' : 'accuse',
         time: c.picked.c.t,
         scene: c.picked.c.scene,
         special: specialFor(c)?.answer ?? null,
@@ -2778,6 +2896,7 @@ if (testMode) {
         evidenceCount: c.evidence.length,
         reopened: c.reopened === true,
         hintUses: c.hintUses ?? 0,
+        placements: { ...(c.evidencePlace ?? {}) },
       };
     },
   };

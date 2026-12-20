@@ -74,7 +74,7 @@ export function buildLeads(c: Case, _meta: Meta, history: StoryRecord[] = []): L
     physicalText = `地板上的拖痕从${scene}一直延伸到${LOCS[c.M]}。尸体被搬过。`;
     physicalTarget = { kind: 'loc', index: c.M };
   } else if (c.arch === 'C') {
-    physicalText = `${LOCS[c.F]}的物证名单是空的。可凶手和自首的人都说自己在${LOCS[c.F]}。`;
+    physicalText = `${LOCS[c.F]}的盘查名单是空的。可凶手和自首的人都说自己在${LOCS[c.F]}。`;
     physicalTarget = { kind: 'loc', index: c.F };
   } else {
     physicalText = `${scene}被收拾过。除了死者自己的东西，地上什么都没有。`;

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * v1.3 新玩法的核心断言：
  *  - S 移尸型：物证在 M 找到凶手，他声称在 F
  *  - 线索：现场线索必须指向能查出物证的地方；传闻不能和它重复
@@ -75,7 +75,8 @@ describe('S 移尸型', () => {
     const s = new Session(cS);
     const ep = s.judge({ kind: 'accuse', target: cS.culprit });
     expect(ep?.truth.join('')).toContain('第一现场');
-    expect(ep?.truth.join('')).toContain('找到了');
+    expect(ep?.truth.join('')).toContain('盘查名单在');
+    expect(ep?.truth.join('')).toContain('查到了');
   });
 });
 

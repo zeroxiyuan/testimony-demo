@@ -356,7 +356,7 @@ export function epilogue(c: Case, meta: Meta, v: Verdict): Epilogue {
   if (c.arch === 'A') {
     truth.push(
       `${pronoun(c.culprit)}说${slotName(c.t)}${pronoun(c.culprit)}在${LOCS[c.F]}。` +
-        `${LOCS[c.F]}的物证里有${PEOPLE[c.acc].name}，没有${pronoun(c.culprit)}。`,
+        `${LOCS[c.F]}的盘查名单里有${PEOPLE[c.acc].name}，没有${pronoun(c.culprit)}。`,
     );
   } else if (c.arch === 'S') {
     const witnesses: string[] = [];
@@ -365,15 +365,15 @@ export function epilogue(c: Case, meta: Meta, v: Verdict): Epilogue {
     }
     truth.push(`尸体在${sceneName(c)}被发现，但那里不是第一现场。`);
     truth.push(
-      `${LOCS[c.M]}的物证里有${[PEOPLE[c.culprit].name, ...witnesses].join('、')}。`,
+      `${LOCS[c.M]}的盘查名单里有${[PEOPLE[c.culprit].name, ...witnesses].join('、')}。`,
     );
     truth.push(
       `${pronoun(c.culprit)}说${slotName(c.t)}${pronoun(c.culprit)}在${LOCS[c.F]}，` +
-        `可物证在${LOCS[c.M]}找到了${pronoun(c.culprit)}。`,
+        `可盘查名单在${LOCS[c.M]}查到了${pronoun(c.culprit)}。`,
     );
   } else if (c.arch === 'C') {
     truth.push(`凶手和自首的人都说自己在${LOCS[c.F]}。`);
-    truth.push(`${LOCS[c.F]}的物证名单是空的 —— 两个人都被同一份物证钉住了。`);
+    truth.push(`${LOCS[c.F]}的盘查名单是空的 —— 两个人都被同一份名单钉住了。`);
     truth.push(`自首的${PEOPLE[c.confessor].name}对不上验尸报告，${pronoun(c.confessor)}不是凶手；另一个才是。`);
   } else {
     truth.push(
@@ -397,7 +397,7 @@ export function epilogue(c: Case, meta: Meta, v: Verdict): Epilogue {
   if (c.arch === 'A' || c.arch === 'S' || c.arch === 'C') {
     truth.push(`卷宗最后记下的是：起诉${PEOPLE[c.culprit].name}。`);
   } else {
-    truth.push('这一案没有人能被正面证伪。验尸、证词、物证都到齐了，但缺一件能戳穿它的事。');
+    truth.push('这一案没有人能被正面证伪。验尸、证词、盘查都到齐了，但缺一件能戳穿它的事。');
     truth.push('（无痕案：能写下的只有存疑。抓人不是勇敢，是没有别的办法时才做的事。）');
   }
 

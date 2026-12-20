@@ -8,7 +8,7 @@ import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { wait, ensureDrawer, lookAtAllPlaces, askPeople, testAnswers } from './play-fix-utils.mjs';
+import { wait, investigate, testAnswers, openDeduction } from './play-fix-utils.mjs';
 
 const smoke = fs.readFileSync('tools/smoke-v2.mjs', 'utf8');
 const cases = Function('return ' + smoke.match(/const cases = (\[[\s\S]*?\]);/)[1])();
@@ -29,25 +29,19 @@ await page.locator('[data-act="new"]').click(); await wait(page, 100);
 await page.locator('[data-act="prologue-go"]').click(); await wait(page, 100);
 await page.locator('[data-act="intro-close"]').click(); await wait(page, 800);
 
-// Investigation: look at 客厅 (scene evidence + key evidence basis) and ask three people
-// (unlocks special / culprit / timeline; key evidence is obtained by asking p0).
-await ensureDrawer(page, true);
-await page.locator('.place-card[data-l="0"]').click(); await wait(page, 140);
-await page.locator('.place-modal [data-act="place-flavor"]').click(); await wait(page, 280);
-if ((await page.locator('.evidence-gain-item').count()) < 3) throw new Error('looking around 客厅 should show the three scene evidence items');
-await page.locator('.modal-x:visible').last().click(); await wait(page, 180);
-await askPeople(page, 3);
-await ensureDrawer(page, false); await wait(page, 250);
-if ((await page.locator('.evidence-card').count()) < 5) throw new Error('expected at least 5 evidence after look + 3 asks');
+// Random evidence: look + survey all places (5h) and ask three people (3h) => 16:00.
+// This obtains every randomly placed clue and unlocks special / culprit / timeline.
+await investigate(page);
+if ((await page.locator('.evidence-card').count()) < 5) throw new Error('expected at least 5 evidence after look + survey');
 const facts = await page.locator('.facts dt').allInnerTexts();
 const values = await page.locator('.facts dd').allInnerTexts();
 const time = values[facts.indexOf('死亡时刻')];
 const scene = values[facts.indexOf('发现地')];
 const clockBefore = (await page.locator('.clock').innerText()).split('\n').slice(0, 2).join(' ');
 const ans = await testAnswers(page);
-if (!ans.specialReady) throw new Error('special should unlock after asking three people');
+if (!ans.specialReady) throw new Error('special should unlock after investigation');
 
-await page.locator('[data-act="verdict"]:visible').first().click(); await wait(page, 200);
+await openDeduction(page);
 if (!/卡住了/.test(await page.locator('.deduct-hint-trigger').innerText())) throw new Error('unexpected initial hint label');
 
 const checkHint = async (label, expected, firstTarget) => {

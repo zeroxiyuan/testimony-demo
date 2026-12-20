@@ -2,7 +2,7 @@
 
 > 一九七六年，城关镇。你只有两天，两本案卷，二十个小时。
 
-《证词》是一款时间驱动的法庭推理游戏：问人、盘查、取证、按事件时间线还原案发，再写下判决。这是**前两天、前两案**的试玩版；Windows 与 Android 两个版本由 **GitHub Actions 自动构建并发布到 Releases**。当前 Release 为 **[demo-v1.3](https://github.com/zeroxiyuan/testimony-demo/releases/latest)**，已按测试报告完成 12 项整改。
+《证词》是一款时间驱动的法庭推理游戏：问人、盘查、取证、按事件时间线还原案发，再写下判决。这是**前两天、前两案**的试玩版；Windows 与 Android 两个版本由 **GitHub Actions 自动构建并发布到 Releases**。当前 Release 为 **[demo-v1.4](https://github.com/zeroxiyuan/testimony-demo/releases/latest)**，在 12 项整改基础上完成第二轮 UI/文本/玩法一致性修正。
 
 [![Build demo release](https://github.com/zeroxiyuan/testimony-demo/actions/workflows/build-demo.yml/badge.svg)](https://github.com/zeroxiyuan/testimony-demo/actions/workflows/build-demo.yml)
 
@@ -25,7 +25,17 @@
 - 保留完整玩法：调查抽屉、问人、盘查、现场物证、事件时间线、定案推演、三级提示、一次性敲定与判决、超时重开、判决后回看与人物对话、手动存档、设置、成就、人物支线、结案复盘与完整剧情。
 - 第 3–6 天与后四案不在试玩范围内；完整版源码在 `source/` 中，可构建六天六案完整版。
 
-## 本次整改（demo-v1.3）
+## 第二轮整改（demo-v1.4）
+
+- **盘查名单 ≠ 物证**：“物证里有沈玉兰”等文本全部改正；推演/人物卡/对质/结局真相统一写“某地的盘查名单里有/没有某人”，物证一词只用于真正取得的物证。
+- **被判处的人不再出现**：从所有后续案件撤下并换同性别镇民顶替，案情/事件/证物/对白同步替换；同时从判决后对话、后续调查抽屉/镇上闲人、人物支线/镇民名册、街坊与不见的人候选中移除。后续死者祝小满、韩素梅不再列入前案嫌疑人名单。
+- **跨天不再当场跳页**：问话/盘查/判后追问刚好跨到下一案时间时，先保留当前对话或盘查结果，关闭弹窗后再归档并进入下一案；超时案跨天不再生成新事件。
+- **每案对白全不同**：重复出场的 13 位镇民按“本案+站位”有独立问候/闲聊/行踪回答/追问/细节/动机/对质/判后补充；被判替补沿用该案该位置的本案对白。
+- **物证线索随机分布**：每件物证随机分配到“看门窗和地面”（免费）或“盘查”（1 小时）并随机落到不同地点；每案两种方式各至少 2 条、至少覆盖 4 个地点。两处取得都显示“取得物证”；询问只给口供，不再直接给物证。
+- **成就/操作记录同步**：`finish` 纳入成就；封面/结局/面板统一按试玩 14 项可见成就（两日/两案）计数；成就与结局历史跨局合并；新局继承成就、`loop2` 立即落盘；`lastRun` 记录提示数、还原度、重开、判后追问等操作数据；`witness`/`missing`/`order` 只按真实行为解锁。
+- **人物表/案情对齐**：第二/三/四案“五个人”旧名单修正；群像与职业按当前 cast 动态生成；Android `1.4-demo` / versionCode 5。
+
+## 第一轮整改（demo-v1.3）
 
 - **手机调查抽屉**：固定为视口上下沿（`max-height:100dvh`、flex、底部安全区）；滚到卷宗底部也能打开，不再需要先滑到顶。
 - **对话**：问话、追问、对质、盘查后自动滚到最新一行，不再回到顶部。
@@ -73,8 +83,8 @@
 
 触发方式：
 
-1. **推送 `demo-v*` 标签**（如 `demo-v1.3`）
-2. 在 Actions 页面手动运行 **Build demo release**，填写 `tag`（默认 `demo-v1.3`）
+1. **推送 `demo-v*` 标签**（如 `demo-v1.4`）
+2. 在 Actions 页面手动运行 **Build demo release**，填写 `tag`（默认 `demo-v1.4`）
 
 流程：
 
@@ -113,7 +123,7 @@ Windows 本地也可用旧的 `android-demo/build-android.ps1`（JDK 8 + JDK 17+
 ## 试玩版规格
 
 - **Windows**：Electron 33 portable；启动参数内置 `demo=1`；存档写 exe 同目录 `证词试玩记录.json`
-- **Android**：包名 `com.testimony.demo`，版本 `1.2-demo` / versionCode 3，minSdk 24，targetSdk 35，竖屏；原生单 Activity + WebView；`shouldInterceptRequest` 映射 `https://app.local` 到 assets；localStorage 存档；音频 Range 206
+- **Android**：包名 `com.testimony.demo`，版本 `1.4-demo` / versionCode 5，minSdk 24，targetSdk 35，竖屏；原生单 Activity + WebView；`shouldInterceptRequest` 映射 `https://app.local` 到 assets；localStorage 存档；音频 Range 206
 - **范围**：`?demo=1` → 2 天、2 案、20 小时；第 2 案限时第 2 天 18:00；结局「试玩结束」；归档 2 张卡；结局复盘 2 行
 - **画面**：Three.js + Poly Haven CC0 模型 / HDRI / PBR 贴图，2K 贴图、2× 超采样渲染为 1600×600
 

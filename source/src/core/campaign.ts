@@ -85,7 +85,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     title: '替人扛',
-    why: '凶手和自首的人都说自己在同一个地方。两个人都被物证钉住了。',
+      why: '凶手和自首的人都说自己在同一个地方。两个人都被同一份盘查名单钉住了。',
     arch: 'C',
     quota: 7,
     test: () => true,

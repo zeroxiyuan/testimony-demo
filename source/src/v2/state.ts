@@ -8,6 +8,7 @@ import { PEOPLE, caseNarrative, victimName } from '../core/text.ts';
 import type { Epilogue, Verdict } from '../core/types.ts';
 import { CASE_SCRIPTS, LORE, TOWN } from './data.ts';
 import type { CaseEvent, CaseScript, TownProfile } from './data.ts';
+import { CASE_DIALOGUE } from './case-dialogues.ts';
 
 declare global {
   interface Window {
@@ -56,6 +57,10 @@ export interface CaseRecord {
   verdict: Verdict | null;
   right: boolean;
   timeSpent: number;
+  hintUses?: number;
+  deductionRatio?: number;
+  reopened?: boolean;
+  postInsight?: number;
 }
 
 export interface V2Record {
@@ -66,6 +71,10 @@ export interface V2Record {
     at: string;
     ending: string;
     cases: CaseRecord[];
+    /** 本局玩家操作汇总：结案数、判对数、提示次数、判后深究次数。 */
+    totalTime?: number;
+    hints?: number;
+    postInsights?: number;
   } | null;
   slots?: (unknown | null)[];
 }
@@ -109,6 +118,10 @@ export interface V2Case {
   dialogue: Record<number, DialogueTurn[]>;
   archivedAt: number | null;
   history: number[];
+  /** 每件物证本局随机落在哪个地点、由“看”还是“盘查”取得。 */
+  evidencePlace?: Record<string, { loc: number; mode: 'look' | 'survey' }>;
+  /** 因前案被判而换人后，旧姓名 -> 新姓名；供案情/证物文本统一替换。 */
+  castAliases?: Record<string, string>;
 }
 
 const CAST_ROLES = [false, true, false, true, false];
@@ -116,8 +129,8 @@ const START_DAYS = [1, 2, 3, 4, 5, 6];
 const CASTS: number[][] = [
   [0, 1, 2, 3, 4],
   [0, 10, 5, 9, 6],
-  [5, 9, 7, 11, 8],
-  [7, 13, 14, 15, 17],
+  [5, 9, 7, 12, 8],
+  [7, 3, 14, 15, 17],
   [14, 16, 0, 10, 2],
   [12, 17, 15, 6, 16],
 ];
@@ -166,13 +179,55 @@ export function personName(c: V2Case, p: number): string {
   return TOWN[c.cast[p]!]?.name ?? PEOPLE[p]!.name;
 }
 
-export function person(c: V2Case, p: number): TownProfile {
-  return TOWN[c.cast[p]!] ?? TOWN[0]!;
+export type CaseProfile = TownProfile & { postTail?: string };
+
+/** 本案的说话人资料：本案专属对白覆盖原版人物资料；被替上场的人沿用该案该位置的本案对白。 */
+export function person(c: V2Case, p: number): CaseProfile {
+  const base = TOWN[c.cast[p]!] ?? TOWN[0]!;
+  const ov = CASE_DIALOGUE[c.id]?.[p];
+  if (!ov) return base;
+  // 本案版本必须完整覆盖“会透露信息”的对话字段，避免未改的细节/旧动机从原版资料漏出来。
+  return {
+    ...base,
+    hello: '你来了。',
+    tell: '“我没什么可说的。”',
+    answer: '',
+    follow: '“我什么也没看见。”',
+    pressure: '“……”',
+    confront: '“……”',
+    confrontKnown: '',
+    refuse: false,
+    whyQuestion: '为什么？',
+    why: '“有些事，说不清。”',
+    secondhandQuestion: '',
+    secondhand: '',
+    detailQuestion: '',
+    detail: '',
+    detail2Question: '',
+    detail2: '',
+    detail3Question: '',
+    detail3: '',
+    postTail: '',
+    ...ov,
+  } as CaseProfile;
 }
 
 export function castify(c: V2Case, text: string): string {
   let out = text;
   for (let p = 0; p < NP; p++) out = out.split(PEOPLE[p]!.name).join(personName(c, p));
+  // 被判换人后的旧姓名一律换成新姓名（可连续换人，最多迭代数次）。
+  const aliases = Object.entries(c.castAliases ?? {}).sort((a, b) => b[0].length - a[0].length);
+  for (let round = 0; round < 4 && aliases.length; round++) {
+    let changed = false;
+    for (const [from, to] of aliases) {
+      if (!from || from === to || !out.includes(from)) continue;
+      out = out.split(from).join(to);
+      changed = true;
+    }
+    if (!changed) break;
+  }
+  out = out.replace(/\{CAST_NAMES\}/g, c.cast.map((_, p) => personName(c, p)).join('、'));
+  out = out.replace(/\{CAST_ROLES\}/g, c.cast.map((_, p) => person(c, p).role).join('、'));
   return out;
 }
 
@@ -215,6 +270,8 @@ export class V2Game {
   submitted = false;
   pausedStack: number[] = [];
   quiet = false;
+  /** 已被判刑（起诉并判决有罪）的镇民 TOWN 下标；后续案件与镇民名册不再出现。 */
+  convicted: number[] = [];
 
   constructor(loop = 1, totalDays = 6, caseLimit = 6, quiet = false) {
     this.loop = loop;
@@ -236,7 +293,7 @@ export class V2Game {
         chapter: CASE_SCRIPTS[i]!.chapter,
         picked,
         session: new Session(picked.c, 99),
-        cast,
+        cast: [...cast],
         startDay: START_DAYS[i]!,
         status: 'active',
         started: i === 0,
@@ -275,14 +332,34 @@ export class V2Game {
     const fifth = this.cases[4];
     if (!fourth || !fifth) return;
     const target = TOWN[fourth.cast[0]!]!;
-    const pool = TOWN.filter((p) => !fourth.cast.includes(TOWN.indexOf(p)) && !fifth.cast.includes(TOWN.indexOf(p)));
+    const sixth = this.cases[5];
+    const pool = TOWN.filter((p, i) => !fourth.cast.includes(i) && !fifth.cast.includes(i) && !(sixth?.cast.includes(i)) && !this.convicted.includes(i));
     const who = pool.find((p) => p.bond === target.id) ?? pool[0];
     if (!who) return;
+    this.advocates = [];
     this.advocates.push({
       who,
       target,
       line: `${who.name}替${target.name}说了句话：“那几天他不对劲，可他不是会杀人的人。”`,
     });
+    this.missing = who;
+  }
+
+  /** 换人或判刑后，重新安排“替人说话的街坊/第五天不见的人”，并保证他们不是已判刑或其后的案件当事人。 */
+  private refreshArcs(): void {
+    const fourth = this.cases[3];
+    const fifth = this.cases[4];
+    if (!fourth || !fifth) return;
+    const target = TOWN[fourth.cast[0]!]!;
+    const sixth = this.cases[5];
+    const pool = TOWN.filter((p, i) => !fourth.cast.includes(i) && !fifth.cast.includes(i) && !(sixth?.cast.includes(i)) && !this.convicted.includes(i));
+    const who = pool.find((p) => p.bond === target.id) ?? pool[0] ?? null;
+    if (!who) { this.advocates = []; this.missing = null; return; }
+    this.advocates = [{
+      who,
+      target,
+      line: `${who.name}替${target.name}说了句话：“那几天他不对劲，可他不是会杀人的人。”`,
+    }];
     this.missing = who;
   }
 
@@ -373,7 +450,7 @@ export class V2Game {
   }
 
   bystanders(c: V2Case): TownProfile[] {
-    return TOWN.filter((p) => !c.cast.includes(TOWN.indexOf(p)) && p.id !== this.missing?.id).slice(0, 6);
+    return TOWN.filter((p, i) => !c.cast.includes(i) && p.id !== this.missing?.id && !this.convicted.includes(i)).slice(0, 6);
   }
 
   askBystander(c: V2Case, b: TownProfile, direct: boolean, free = false): { text: string; target: number } {
@@ -443,6 +520,45 @@ export class V2Game {
     return r.lines.map((l) => castify(c, l));
   }
 
+  /**
+   * 玩家在某一案起诉并判了一个人：从所有后续案件里撤下这个人，换一位未被判刑的同性别镇民，
+   * 并记下旧姓名→新姓名的替换，让案情、证物、事件与对白都跟着换人。
+   */
+  private recordConviction(from: V2Case, targetPos: number): void {
+    const tid = from.cast[targetPos];
+    if (tid === undefined) return;
+    if (!this.convicted.includes(tid)) this.convicted.push(tid);
+    const oldName = TOWN[tid]!.name;
+    // 祝小满、韩素梅是后续案件的死者，不能拿来当替补。
+    const futureVictims = new Set([TOWN.findIndex((p) => p.id === 'zhu'), TOWN.findIndex((p) => p.id === 'han')]);
+    for (const c2 of this.cases) {
+      if (c2.id <= from.id) continue;
+      for (let p = 0; p < NP; p++) {
+        if (c2.cast[p] !== tid) continue;
+        const oldProf = TOWN[tid]!;
+        const used = new Set(c2.cast);
+        let pool = TOWN.map((_, i) => i).filter((i) =>
+          !used.has(i) && !this.convicted.includes(i) && !futureVictims.has(i) && TOWN[i]!.she === oldProf.she && TOWN[i]!.id !== this.missing?.id);
+        const earlier = new Set(this.cases.slice(0, c2.id).flatMap((x) => x.cast));
+        const fresh = pool.filter((i) => !earlier.has(i));
+        if (fresh.length) pool = fresh;
+        if (!pool.length) {
+          pool = TOWN.map((_, i) => i).filter((i) => !used.has(i) && !this.convicted.includes(i) && !futureVictims.has(i) && TOWN[i]!.she === oldProf.she);
+        }
+        if (!pool.length) pool = TOWN.map((_, i) => i).filter((i) => !used.has(i) && !this.convicted.includes(i));
+        if (!pool.length) continue;
+        const rid = pool[hash(c2.id * 131 + p * 17 + tid * 7) % pool.length]!;
+        const newName = TOWN[rid]!.name;
+        c2.cast[p] = rid;
+        const aliases = { ...(c2.castAliases ?? {}) };
+        for (const k of Object.keys(aliases)) if (aliases[k] === oldName) aliases[k] = newName;
+        aliases[oldName] = newName;
+        c2.castAliases = aliases;
+      }
+    }
+    this.refreshArcs();
+  }
+
   judge(c: V2Case, v: Verdict): Epilogue | null {
     if (this.over || c.status !== 'active') return null;
     const ep = c.session.judge(v);
@@ -465,10 +581,14 @@ export class V2Game {
       this.tutorialStep = 4;
     }
     if (!this.threads.includes(c.id)) this.threads.push(c.id);
-    if (c.id === 3) this.achievements.add('witness');
-    if (c.id === 4) this.achievements.add('missing');
+    if (c.id === 3 && c.advocateAsked.length > 0) this.achievements.add('witness');
+    if (c.id === 4 && this.missing !== null && !this.convicted.includes(TOWN.indexOf(this.missing))) this.achievements.add('missing');
     if (!this.isDemo && this.threads.length === this.cases.length) this.achievements.add('truth');
     if (c.id === 5) this.achievements.add('lastpage');
+    if (v.kind === 'accuse' && v.target !== null) this.recordConviction(c, v.target);
+    if (this.cases.every((x) => x.status === 'solved') && this.cases.every((x) => x.session.judgeWasRight() === true)) {
+      this.achievements.add('order');
+    }
     this.log.push(`你在第 ${this.day} 天写下了判决。`);
     if (this.cases.every((x) => x.status === 'solved' || x.status === 'archived')) {
       // 涓嶈嚜鍔ㄧ粨妗堬紝璁╃帺瀹惰繕鑳界炕鏃ф
@@ -640,7 +760,13 @@ export class V2Game {
   onNewDay(): void {
     if (this.day > this.totalDays) return;
     if (this.day > 1) this.tutorial = false;
-    if (this.day > 1) this.rollEvents();
+    if (this.day > 1) {
+      // 如果天一亮当前案就已经超时、马上要归档，就不再给这一案生成新的意外事件；
+      // 先把玩家当前对话/盘查看完，关闭后再进入下一案。
+      const cur = this.cases[this.activeId];
+      const willMiss = Boolean(cur && cur.status === 'active' && !cur.reopened && this.day > cur.startDay);
+      if (!willMiss) this.rollEvents();
+    }
     if (this.day > this.totalDays) this.finishTime();
   }
 
@@ -838,7 +964,14 @@ export class V2Game {
           verdict: c.session.verdict,
           right: c.session.judgeWasRight() === true,
           timeSpent: c.timeSpent,
+          hintUses: c.hintUses ?? 0,
+          deductionRatio: c.deductionRatio,
+          reopened: c.reopened === true,
+          postInsight: c.postInsight,
         })),
+        totalTime: this.cases.reduce((sum, c) => sum + c.timeSpent, 0),
+        hints: this.cases.reduce((sum, c) => sum + (c.hintUses ?? 0), 0),
+        postInsights: this.cases.reduce((sum, c) => sum + c.postInsight, 0),
       },
     };
   }
