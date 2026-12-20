@@ -907,7 +907,6 @@ body.electron .ending-page{min-height:calc((100vh - 40px) / 1.2)}
 .evidence-gain-item{margin:0 0 6px;padding-bottom:6px;border-bottom:1px dashed rgba(90,64,35,.18)}
 .evidence-gain-item:last-child{margin-bottom:0;padding-bottom:0;border-bottom:0}
 .evidence-gain-item b{font-family:var(--kai);font-weight:400;font-size:16px;color:var(--ink)}
-.evidence-gain-item em{font-family:var(--sans);font-size:8px;font-style:normal;color:#fff8e8;background:var(--seal);padding:1px 5px;margin-left:6px;vertical-align:2px}
 .evidence-gain-item p{font-family:var(--serif);font-size:12px;line-height:1.75;color:var(--ink2);margin:3px 0 0}
 .deduct-locked{border:1px dashed rgba(90,64,35,.38);background:rgba(90,64,35,.055);padding:10px 12px;margin:12px 0 4px;border-radius:3px}
 .deduct-locked h3{margin:0 0 4px!important}

@@ -1163,7 +1163,7 @@ function talkBody(p: number): string {
     : `<div class="dialog-row ${t.who === 'you' ? 'you' : 'them'}"><span>${t.who === 'you' ? '你' : esc(prof.name)}</span><p>${annotate(t.text)}</p></div>`).join('');
   const evidenceGain = evidenceFromPerson(c, p);
   const gainHtml = evidenceGain.length
-    ? `<div class="evidence-gain"><p class="evidence-gain-title">取得物证</p>${evidenceGain.map((d) => `<div class="evidence-gain-item"><b>${esc(d.name)}</b>${d.key ? '<em>关键</em>' : ''}<p>${annotate(d.desc)}</p></div>`).join('')}</div>`
+    ? `<div class="evidence-gain"><p class="evidence-gain-title">取得物证</p>${evidenceGain.map((d) => `<div class="evidence-gain-item"><b>${esc(d.name)}</b><p>${annotate(d.desc)}</p></div>`).join('')}</div>`
     : '';
   return `<div class="talk-modal"><div class="talk-head">${avatar(prof)}<div><h2>${esc(prof.name)}</h2><p>${esc(prof.role)}</p></div></div>
     ${game.priorFor(c,p) ? `<p class="prior-line">他看了你一眼：“上次在${esc(game.priorFor(c,p)!)}，你也是这么问的。”</p>` : game.loop > 1 ? `<p class="ng-line">${esc(prof.ng ?? '我是不是在哪见过你？')}</p>` : ''}
@@ -1262,7 +1262,7 @@ function placeBody(L: number): string {
        <button class="choice" data-act="close"><b>合</b>把这里记进卷宗。</button>`;
   const evidenceGain = evidenceAtPlace(c, L);
   const gainHtml = evidenceGain.length
-    ? `<div class="evidence-gain"><p class="evidence-gain-title">取得物证</p>${evidenceGain.map((d) => `<div class="evidence-gain-item"><b>${esc(d.name)}</b>${d.key ? '<em>关键</em>' : ''}<p>${annotate(d.desc)}</p></div>`).join('')}</div>`
+    ? `<div class="evidence-gain"><p class="evidence-gain-title">取得物证</p>${evidenceGain.map((d) => `<div class="evidence-gain-item"><b>${esc(d.name)}</b><p>${annotate(d.desc)}</p></div>`).join('')}</div>`
     : '';
   return `<div class="place-modal"><p class="eyebrow">盘查</p><h2>${esc(LOCS[L])}</h2>
     <p class="narration">（${annotate(intro)}）</p>
