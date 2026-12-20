@@ -1641,7 +1641,7 @@ function hintLocked(c: V2Case, key: DeductKey): boolean {
 function hintNeedText(c: V2Case, key: DeductKey): string {
   if (key === 'special') {
     const sp = specialFor(c);
-    if (sp?.kind === 'loc') return '你还没查到能判断第一现场的证据。先回卷宗看现场、盘查并拿到现场物证；查到之后，这一问才会出现。';
+    if (sp?.kind === 'loc') return '现场证据还不够。先回卷宗看现场、盘查并拿到现场物证；线索够了，这一问才会出现。';
     return `口供还不够。先回卷宗多问几个人（已问 ${askedCount(c)} / 5）；问够三人后，这一问才会出现。`;
   }
   if (key === 'culprit') return `你还没拿到关键物证，或口供问得不够（已问 ${askedCount(c)} / 5，物证 ${c.evidence.length} 件）。先把现场物证和至少三人的说法对上，再来指认真凶。`;
