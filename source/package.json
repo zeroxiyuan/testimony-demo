@@ -23,9 +23,12 @@
     "smoke:full-mobile": "node tools/smoke-full-mobile.mjs",
     "smoke:ux": "node tools/smoke-ux.mjs",
     "smoke:hints": "node tools/smoke-hints.mjs",
+    "smoke:bugfix": "node tools/smoke-bugfix.mjs",
+    "smoke:electron": "node tools/smoke-electron.mjs",
     "audit:ui": "node tools/audit-ui.mjs",
     "audit:archive": "node tools/audit-archive.mjs",
-    "audit:ending": "node tools/audit-ending.mjs"
+    "audit:ending": "node tools/audit-ending.mjs",
+    "audit:license": "node tools/audit-license.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

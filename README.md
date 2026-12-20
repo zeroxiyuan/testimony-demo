@@ -2,7 +2,7 @@
 
 > 一九七六年，城关镇。你只有两天，两本案卷，二十个小时。
 
-《证词》是一款时间驱动的法庭推理游戏：问人、盘查、取证、按事件时间线还原案发，再写下判决。这是**前两天、前两案**的试玩版；Windows 与 Android 两个版本由 **GitHub Actions 自动构建并发布到 Releases**。
+《证词》是一款时间驱动的法庭推理游戏：问人、盘查、取证、按事件时间线还原案发，再写下判决。这是**前两天、前两案**的试玩版；Windows 与 Android 两个版本由 **GitHub Actions 自动构建并发布到 Releases**。当前 Release 为 **[demo-v1.3](https://github.com/zeroxiyuan/testimony-demo/releases/latest)**，已按测试报告完成 12 项整改。
 
 [![Build demo release](https://github.com/zeroxiyuan/testimony-demo/actions/workflows/build-demo.yml/badge.svg)](https://github.com/zeroxiyuan/testimony-demo/actions/workflows/build-demo.yml)
 
@@ -13,6 +13,7 @@
 | Windows 便携版 | [Testimony-Demo-Windows.exe](https://github.com/zeroxiyuan/testimony-demo/releases/latest/download/Testimony-Demo-Windows.exe) | 约 96MB，双击运行，无需安装 |
 | Android 版 | [Testimony-Demo-Android.apk](https://github.com/zeroxiyuan/testimony-demo/releases/latest/download/Testimony-Demo-Android.apk) | 约 14MB，Android 7.0+，竖屏，离线 |
 | 校验 | [SHA256SUMS.txt](https://github.com/zeroxiyuan/testimony-demo/releases/latest/download/SHA256SUMS.txt) | 两个安装包的 SHA-256 |
+| 许可说明 | [THIRD_PARTY_NOTICES.md](https://github.com/zeroxiyuan/testimony-demo/releases/latest/download/THIRD_PARTY_NOTICES.md) | **FFmpeg / Electron / Chromium 许可（再分发前请读）** |
 
 > 旧版本曾把 exe / apk 直接放在仓库里；现在已移除，**只保留工作流构建产物在 Releases 中**。当前 Release：见 [所有 Releases](https://github.com/zeroxiyuan/testimony-demo/releases)。
 
@@ -21,8 +22,20 @@
 - **第 1 天 · 井台**：贾文渊死在井台边。限时到第 2 天 08:00。
 - **第 2 天 · 被搬动的人**：陈敬和死在车库里。限时到第 2 天 18:00。
 - 共 **20 个游戏小时**；第 2 天 18:00 或点“结束试玩”后进入试玩结局。
-- 保留完整玩法：调查抽屉、问人、盘查、物证、事件时间线、六项定案推演、三级提示、判决、归档、判决后回看与人物对话、手动存档、设置、成就、人物支线、结案复盘。
+- 保留完整玩法：调查抽屉、问人、盘查、现场物证、事件时间线、定案推演、三级提示、一次性敲定与判决、超时重开、判决后回看与人物对话、手动存档、设置、成就、人物支线、结案复盘与完整剧情。
 - 第 3–6 天与后四案不在试玩范围内；完整版源码在 `source/` 中，可构建六天六案完整版。
+
+## 本次整改（demo-v1.3）
+
+- **手机调查抽屉**：固定为视口上下沿（`max-height:100dvh`、flex、底部安全区）；滚到卷宗底部也能打开，不再需要先滑到顶。
+- **对话**：问话、追问、对质、盘查后自动滚到最新一行，不再回到顶部。
+- **推演与提示**：“发现地”不再误称“第一现场”；未调查时特殊判断/事件顺序锁定、关键物证不出现；提示先检查调查进度，没查到的部分不点名、不给答案。
+- **物证**：没查到人时不再凭空给物证；明确“看门窗和地面”、查到人或问出物证时才取得，并在弹窗即时显示“取得物证”；推演只列已获得物证。
+- **超时重开**：因超时归档的案件，案后第一天花 5 小时、第二天花 3 小时可重开；重开后不再限时，继续查案照常花时间；当前案暂停且不会因这段时间超时。
+- **侧滑返回 / 强制存档 / 后台静音**：Android 侧滑先关弹窗或抽屉；`onPause`、`onStop`、退出前、`pagehide`、`beforeunload` 强制保存；切后台暂停音乐。Windows/Electron 关闭前同步落盘，最小化暂停音乐。
+- **一次性推演与判后奖励**：推演只能敲定一次，敲定即锁定并进入判决；还原程度越高，判后深究用时越短（最多原价，最少 30 分钟，支持半小时）。
+- **结局**：单案归档不再展示“全案还原 / 当天真实去向”；全部结束后在结局页“完整剧情”统一给出两天（完整版六天）的案件原貌、判决、余波与人物支线，关键人名与事实标红。
+- **FFmpeg 许可**：Windows 版随 Electron 的 `ffmpeg.dll` 按 Chromium 随附说明主要为 LGPL-2.1+，原样随包并保留 `LICENSE.electron.txt`、`LICENSES.chromium.html`；另有 `THIRD_PARTY_NOTICES.md`。本项目不调用独立 ffmpeg，Android 不打包 FFmpeg。
 
 ## 截图
 
@@ -40,7 +53,11 @@
 - 顶部时间卡：日期、时刻、剩余小时、限时与进度条
 - 16:9 完整插画；全屏调查抽屉；底部抽屉式弹窗
 - 推演选项 2 列大按钮；时间线单列；报错置顶
-- 推演卡住时三级提示：指回卷宗 → 排除 → 核对（不花时间）
+- 推演卡住时三级提示：指回卷宗 → 排除 → 核对（不花时间）；未调查内容不会出现
+- 推演只能敲定一次；判后深究对话按还原程度减价（最低 30 分钟）
+- 超时归档案可在案后第一天花 5 小时、第二天花 3 小时重开，重开后不再限时
+- 滚到卷宗底部也能开抽屉；对话自动停在最新一行；切后台暂停音乐；`pagehide`/`onPause`/退出前强制保存
+- 单案归档不剧透；全部结束后的结局页给出“完整剧情”（案件原貌 + 人物支线，关键处标红）
 - 高危操作二次确认：放弃当前案等到明天、提前交卷
 - 手机端完整竖屏流程已自动巡检
 
@@ -56,8 +73,8 @@
 
 触发方式：
 
-1. **推送 `demo-v*` 标签**（如 `demo-v1.2`）
-2. 在 Actions 页面手动运行 **Build demo release**，填写 `tag`（默认 `demo-v1.2`）
+1. **推送 `demo-v*` 标签**（如 `demo-v1.3`）
+2. 在 Actions 页面手动运行 **Build demo release**，填写 `tag`（默认 `demo-v1.3`）
 
 流程：
 
@@ -117,8 +134,10 @@ source/
 
 ## 验证
 
+- 单元测试 301 项通过（含 30 分钟时间粒度、超时重开 5h/3h、暂停恢复、epilogue 存档）
 - 试玩两案全流程：1200×900、844×390、390×844
-- 试玩结局：完成 2 / 2；归档索引 2 张卡；结局复盘 2 行；提示计数、提前交卷确认
+- 试玩结局：完成 2 / 2；归档索引 2 张卡；结局复盘 2 行、完整剧情 2 天且关键标红；提示计数、提前交卷确认
+- 12 条整改专项：`source/tools/smoke-bugfix.mjs`（抽屉定位/下限、对话滚底、提示门禁、物证显示、一次性敲定、29%/100% 还原比例判后减价、5h/3h 重开、强制存档、后台静音）
 - Android APK：`apksigner verify`（v2/v3）、`zipalign -c 4`、`aapt2 dump badging` 通过
 - Windows 试玩版：Electron 启动、菜单 / 案件页 / 推演正常
 - 尚未在实体 Android 手机上安装验证；本机无设备或模拟器
@@ -129,5 +148,6 @@ source/
 - 备用矢量城镇：rejon《Guangzhou Houses》，Public Domain（Openclipart）
 - 音乐：Yottabyte1024 / The Cynic Project / Tsorthan Grove（CC BY-SA 3.0 / CC0）
 - 原创代码、文案、UI、场景搭建与 3D 成图：zeroxiyuan
+- **Electron / Chromium / FFmpeg**：Windows 版随 Electron 运行时包含 `ffmpeg.dll`；按随附 `LICENSES.chromium.html`，FFmpeg 主要为 **LGPL-2.1+**（部分文件 MIT/BSD 风格）。本项目不修改、不单独调用 ffmpeg；随包保留 `LICENSE.electron.txt`、`LICENSES.chromium.html`，并另附 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。Android 不打包 FFmpeg。
 
 本仓库是《证词》试玩版的发布与源码仓库；除第三方 CC0 / CC 素材按其授权使用外，原创内容版权归作者所有。

@@ -76,3 +76,7 @@ Music licenses remain as credited in the game menu and README.
 ## 第六案场景
 
 - 第六案「最后一页」的教员客厅 3D 静帧（case-lastpage.png）复用本清单中的 Poly Haven CC0 模型 / HDRI / PBR 贴图；由 tools/3d/render.js 的 buildInterior('lastpage') 合成，tools/postprocess-3d.py 调色。
+
+## Electron / Chromium / FFmpeg（Windows 版）
+
+Windows 版通过 Electron 分发，运行时包含 Chromium 的 `ffmpeg.dll`。FFmpeg 按 Electron 随附 `LICENSES.chromium.html` 的说明主要采用 **LGPL-2.1+**（部分文件为 MIT/BSD 风格），不是本项目代码；本项目不修改它，也没有使用独立 ffmpeg/ffprobe 或音视频转码步骤。完整说明、随包许可文件位置与再分发注意事项见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。Android 版不打包 FFmpeg。

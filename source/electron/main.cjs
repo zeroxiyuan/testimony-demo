@@ -1,4 +1,4 @@
-﻿const { app, BrowserWindow, Menu, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 
@@ -31,6 +31,14 @@ function registerRecord() {
       return { ok: false, error: String(error && error.message ? error.message : error) };
     }
   });
+  ipcMain.on('v2:save-sync', (event, record) => {
+    try {
+      fs.writeFileSync(recordPath(), JSON.stringify(record, null, 2), 'utf8');
+      event.returnValue = { ok: true, path: recordPath() };
+    } catch (error) {
+      event.returnValue = { ok: false, error: String(error && error.message ? error.message : error) };
+    }
+  });
 }
 
 function createWindow() {
@@ -59,6 +67,13 @@ function createWindow() {
   const testMode = process.argv.includes('--test');
   win.loadFile(path.join(__dirname, '..', 'dist-v2', 'index.html'), testMode ? { query: { test: '1' } } : undefined);
   win.once('ready-to-show', () => win.show());
+  const background = (hidden) => {
+    if (!win.isDestroyed()) win.webContents.send('v2:background', hidden);
+  };
+  win.on('minimize', () => background(true));
+  win.on('restore', () => background(false));
+  win.on('hide', () => background(true));
+  win.on('show', () => background(false));
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) shell.openExternal(url);
     return { action: 'deny' };

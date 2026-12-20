@@ -10,6 +10,9 @@ files:
   - electron/preload.cjs
   - package.json
 asar: true
+extraResources:
+  - from: THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
 compression: normal
 extraMetadata:
   main: electron/main-demo.cjs

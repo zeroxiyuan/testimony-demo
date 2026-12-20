@@ -21,6 +21,24 @@ declare global {
 export type CaseStatus = 'active' | 'solved' | 'archived' | 'failed';
 export type Effect = 'none' | 'clue' | 'time' | 'death' | 'archive';
 
+/** Clock label for a slot value. Slots are hours after 08:00 and may be fractional (0.5h = 30min). */
+export function clockText(slot: number): string {
+  const total = Math.round((8 + slot) * 60);
+  const hh = Math.floor(total / 60) % 24;
+  const mm = total % 60;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+/** Human duration label: 0.5 → 30 分钟, 1.5 → 1 小时 30 分钟. */
+export function durationText(hours: number): string {
+  const mins = Math.round(hours * 60);
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h && m) return `${h} 小时 ${m} 分钟`;
+  if (h) return `${h} 小时`;
+  return `${m} 分钟`;
+}
+
 export interface DialogueTurn {
   who: 'you' | 'them' | 'stage';
   text: string;
@@ -67,6 +85,10 @@ export interface V2Case {
   introSeen: boolean;
   timeSpent: number;
   hintUses?: number;
+  reopened?: boolean;
+  deductionRatio?: number;
+  deductionCommitted?: boolean;
+  epilogue?: Epilogue;
   postInsight: number;
   evidence: string[];
   extraLeads: Lead[];
@@ -191,11 +213,14 @@ export class V2Game {
   advocates: Advocate[] = [];
   missing: TownProfile | null = null;
   submitted = false;
+  pausedStack: number[] = [];
+  quiet = false;
 
-  constructor(loop = 1, totalDays = 6, caseLimit = 6) {
+  constructor(loop = 1, totalDays = 6, caseLimit = 6, quiet = false) {
     this.loop = loop;
     this.totalDays = totalDays;
     this.caseLimit = caseLimit;
+    this.quiet = quiet;
     this.isDemo = totalDays < 6 || caseLimit < 6;
     const campaign = buildCampaign(12);
     const source = [campaign[0]!, campaign[1]!, campaign[6]!, campaign[2]!, campaign[3]!, campaign[4]!];
@@ -218,6 +243,7 @@ export class V2Game {
         introSeen: false,
         timeSpent: 0,
         hintUses: 0,
+        reopened: false,
         postInsight: 0,
         evidence: [],
         extraLeads: [],
@@ -269,7 +295,7 @@ export class V2Game {
   }
 
   timeLabel(): string {
-    return `第 ${this.day} 天 · ${String(this.slot + 8).padStart(2, '0')}:00`;
+    return `第 ${this.day} 天 · ${clockText(this.slot)}`;
   }
 
   slotsOfDay(): boolean[] {
@@ -421,6 +447,7 @@ export class V2Game {
     if (this.over || c.status !== 'active') return null;
     const ep = c.session.judge(v);
     if (!ep) return null;
+    c.epilogue = ep;
     c.status = 'solved';
     c.verdict = v;
     const right = c.session.judgeWasRight() === true;
@@ -533,11 +560,62 @@ export class V2Game {
     this.log.push(`你重新打开「${c.title}」。`);
   }
 
+  /**
+   * Timed-out cases may be reopened once: on the day after the case day it
+   * costs 5 hours; on the second day after, 3 hours. A reopened case never
+   * times out again, and further actions cost time as usual.
+   */
+  reopenInfo(c: V2Case): { cost: number; reason: string } {
+    if (c.status !== 'failed') return { cost: 0, reason: '这一案没有超时归档。' };
+    if (c.reopened) return { cost: 0, reason: '这一案已经重新开启过。' };
+    const cost = this.day === c.startDay + 1 ? 5 : this.day === c.startDay + 2 ? 3 : 0;
+    if (!cost) return { cost: 0, reason: '重开期限已过：只能在案后第一天或第二天重开。' };
+    if (this.timeLeft <= cost) return { cost, reason: `剩余时间不足（重开需要 ${cost} 小时）。` };
+    return { cost, reason: '' };
+  }
+
+  reopenTimedOut(c: V2Case): { ok: boolean; cost: number; reason: string } {
+    const info = this.reopenInfo(c);
+    if (info.reason) return { ok: false, cost: info.cost, reason: info.reason };
+    const prev = this.current;
+    if (prev && prev.id !== c.id && prev.status === 'active') this.pausedStack.push(prev.id);
+    this.activeId = c.id;
+    c.status = 'active';
+    c.reopened = true;
+    c.verdict = undefined;
+    c.archivedAt = null;
+    c.started = true;
+    c.introSeen = true;
+    c.deductionCommitted = false;
+    c.deductionCorrect = undefined;
+    c.deductionRatio = undefined;
+    c.epilogue = undefined;
+    this.spend(info.cost);
+    this.log.push(`你花了 ${info.cost} 小时重新开启「${c.title}」。`);
+    return { ok: true, cost: info.cost, reason: '' };
+  }
+
+  resumePaused(): V2Case | null {
+    const id = this.pausedStack.pop();
+    if (id === undefined) return null;
+    const c = this.cases[id];
+    if (!c) return null;
+    this.activeId = id;
+    c.started = true;
+    // Time spent on the reopened case must not silently kill the paused case.
+    if (c.status === 'active' && this.day > c.startDay) c.reopened = true;
+    return c;
+  }
+
   spend(n: number): void {
     if (this.over) return;
-    for (let i = 0; i < n; i++) {
-      this.slot += 1;
-      if (this.slot >= 10) {
+    let left = n;
+    let guard = 0;
+    while (left > 0.0001 && !this.over && guard++ < 100) {
+      const step = Math.min(left, 10 - this.slot);
+      this.slot = Math.round((this.slot + step) * 100) / 100;
+      left = Math.round((left - step) * 100) / 100;
+      if (this.slot >= 10 - 0.0001) {
         this.slot = 0;
         this.day += 1;
         this.onNewDay();
@@ -581,7 +659,7 @@ export class V2Game {
   }
 
   rollEvents(): void {
-    if (this.tutorial || this.day === 1) return;
+    if (this.quiet || this.tutorial || this.day === 1) return;
     const active = this.cases.filter((c) => c.id === this.activeId && c.status === 'active' && c.started);
     if (!active.length) return;
     const roll = Math.random();

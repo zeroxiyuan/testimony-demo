@@ -172,13 +172,21 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (webView != null) webView.onResume();
+        js("window.__v2AppBackground && window.__v2AppBackground(false)");
         hideSystemUi();
     }
 
     @Override
     protected void onPause() {
+        js("window.__v2AppBackground && window.__v2AppBackground(true); window.__v2SaveNow && window.__v2SaveNow();");
         if (webView != null) webView.onPause();
         super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        js("window.__v2SaveNow && window.__v2SaveNow()");
+        super.onStop();
     }
 
     @Override
@@ -194,14 +202,29 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-            return;
-        }
+        if (webView == null) { finish(); return; }
+        // Edge-swipe / gesture back: first close the in-page modal or drawer via JS.
+        webView.evaluateJavascript("(window.__v2HandleBack && window.__v2HandleBack()) ? 'true' : 'false'", value -> {
+            if ("true".equals(value)) return;
+            if (webView != null && webView.canGoBack()) { webView.goBack(); return; }
+            showExitDialog();
+        });
+    }
+
+    private void js(String script) {
+        if (webView != null) webView.evaluateJavascript(script, null);
+    }
+
+    private void showExitDialog() {
+        js("window.__v2SaveNow && window.__v2SaveNow()");
         new AlertDialog.Builder(this)
                 .setTitle("退出试玩")
-                .setMessage("要离开《证词》试玩版吗？进度已自动保存在本机。")
-                .setPositiveButton("退出", (dialog, which) -> finish())
+                .setMessage("要离开《证词》试玩版吗？进度已强制保存在本机。")
+                .setPositiveButton("退出", (dialog, which) -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript("window.__v2SaveNow && window.__v2SaveNow()", value -> finish());
+                    } else finish();
+                })
                 .setNegativeButton("继续", null)
                 .show();
     }

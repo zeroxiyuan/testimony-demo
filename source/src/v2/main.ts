@@ -1,7 +1,7 @@
 import { LOCS, SLOTS } from '../core/constants.ts';
 import { Session } from '../core/session.ts';
 import { CASE_BRIEFS, CASE_SCRIPTS, LORE, TOWN } from './data.ts';
-import { castify, person, personName, THREADS, V2Game } from './state.ts';
+import { castify, clockText, durationText, person, personName, THREADS, V2Game } from './state.ts';
 import type { V2Case } from './state.ts';
 
 type Screen = 'menu' | 'prologue' | 'board' | 'case' | 'archive';
@@ -12,11 +12,16 @@ interface SaveSlot {
   title: string;
   snapshot: unknown;
 }
-type Modal = null | { kind: 'intro'; id: number } | { kind: 'lore'; id: string } | { kind: 'talk'; p: number } | { kind: 'place'; L: number } | { kind: 'bystander'; b: string } | { kind: 'advocate' } | { kind: 'town' } | { kind: 'verdict' } | { kind: 'epilogue'; text: string[]; title: string } | { kind: 'event' } | { kind: 'ach' } | { kind: 'help' } | { kind: 'ending' } | { kind: 'posttalk'; p?: number; b?: string } | { kind: 'archive-index' } | { kind: 'prior'; id: number } | { kind: 'deduction' } | { kind: 'settings' } | { kind: 'saves' } | { kind: 'confirm'; action: 'wait' | 'submit' };
+type Modal = null | { kind: 'intro'; id: number } | { kind: 'lore'; id: string } | { kind: 'talk'; p: number } | { kind: 'place'; L: number } | { kind: 'bystander'; b: string } | { kind: 'advocate' } | { kind: 'town' } | { kind: 'verdict' } | { kind: 'epilogue'; text: string[]; title: string } | { kind: 'event' } | { kind: 'ach' } | { kind: 'help' } | { kind: 'ending' } | { kind: 'posttalk'; p?: number; b?: string } | { kind: 'archive-index' } | { kind: 'prior'; id: number } | { kind: 'deduction' } | { kind: 'settings' } | { kind: 'saves' } | { kind: 'confirm'; action: 'wait' | 'submit' | 'reopen'; id?: number };
 
 declare global {
   interface Window {
     v2Win?: { minimize(): void; toggleMax(): void; close(): void };
+    v2OnBackground?: (cb: (hidden: boolean) => void) => void;
+    __v2SaveNow?: () => void;
+    __v2AppBackground?: (hidden: boolean) => void;
+    __v2HandleBack?: () => boolean;
+    __v2test?: { answers(): unknown; audioState(): unknown };
   }
 }
 
@@ -27,7 +32,7 @@ const MOBILE = /Android/i.test(navigator.userAgent) || QUERY.has('mobile');
 const GAME_DAYS = DEMO ? 2 : 6;
 const GAME_CASES = DEMO ? 2 : 6;
 if (MOBILE) document.body.classList.add('mobile');
-let game = new V2Game(1, GAME_DAYS, GAME_CASES);
+let game = new V2Game(1, GAME_DAYS, GAME_CASES, QUERY.has('test'));
 let screen: Screen = 'menu';
 let drawerOpen = false;
 type VerdictKind = 'accuse' | 'suspend' | 'bury';
@@ -43,6 +48,11 @@ let deduction: { time: number | null; scene: number | null; special?: number | n
 let deductionError = '';
 let modalWasOpen = false;
 let modalScrollY = 0;
+function resetDeduction(): void {
+  deduction = { time: null, scene: null, special: null, evidence: null, method: null, culprit: null, timeline: [], hintTarget: null, hintLevel: 0 };
+  deductionError = '';
+  verdictDraft = { kind: null, target: null };
+}
 function rotate<T>(arr: T[], n: number): T[] {
   if (!arr.length) return arr;
   const k = ((n % arr.length) + arr.length) % arr.length;
@@ -70,6 +80,7 @@ let settings = { zoom: MOBILE ? 1 : 1.2, volume: 0.24 };
 try { const raw = localStorage.getItem('testimony.v2.settings'); if (raw) Object.assign(settings, JSON.parse(raw)); } catch { /* ignore */ }
 let testMode = QUERY.has('test');
 let music: HTMLAudioElement | null = null;
+let appInBackground = false;
 let eventLines: string[] = [];
 let placeLines: string[] = [];
 let bystanderWho = '';
@@ -342,16 +353,43 @@ function evidenceDefs(c: V2Case): EvidenceDef[] {
   return CASE_EVIDENCE[id] ?? [];
 }
 
-function syncEvidence(c: V2Case): void {
-  const seen = (L: number): boolean => c.looked.includes(L) || c.session.traces[L] !== undefined;
+/** Where a piece of evidence physically comes from (M falls back to the scene when the body was not moved). */
+function evidenceSourceLoc(def: EvidenceDef, c: V2Case): number | null {
+  if (def.source.kind === 'scene') return c.picked.c.scene;
+  if (def.source.kind === 'M') return c.picked.c.M >= 0 ? c.picked.c.M : c.picked.c.scene;
+  return null;
+}
+
+function evidenceAtPlace(c: V2Case, L: number): EvidenceDef[] {
+  return evidenceDefs(c).filter((d) => evidenceSourceLoc(d, c) === L && c.evidence.includes(d.id));
+}
+
+function evidenceFromPerson(c: V2Case, p: number): EvidenceDef[] {
+  return evidenceDefs(c).filter((d) => d.source.kind === 'ask' && d.source.p === p && c.evidence.includes(d.id));
+}
+
+/**
+ * Evidence is only collected from actually-explored ground:
+ *  - looking around a place (free, once), or a successful trace sample there;
+ *  - asking a person who carries it.
+ * A null trace ("没查到可核对的人") must NOT silently produce evidence.
+ */
+function syncEvidence(c: V2Case): EvidenceDef[] {
+  const traced = (L: number): boolean => c.session.traces[L] !== undefined && c.session.traces[L] !== null;
+  const seen = (L: number): boolean => c.looked.includes(L) || traced(L);
+  const added: EvidenceDef[] = [];
   for (const def of evidenceDefs(c)) {
     const got = def.source.kind === 'scene'
       ? seen(c.picked.c.scene)
       : def.source.kind === 'M'
         ? seen(c.picked.c.M >= 0 ? c.picked.c.M : c.picked.c.scene)
         : c.spoken.includes(def.source.p);
-    if (got && !c.evidence.includes(def.id)) c.evidence.push(def.id);
+    if (got && !c.evidence.includes(def.id)) {
+      c.evidence.push(def.id);
+      added.push(def);
+    }
   }
+  return added;
 }
 
 
@@ -454,18 +492,26 @@ function threadBar(): string {
   return `<div class="thread-bar"><span class="thread-label">石场线 ${game.threads.length} / ${game.cases.length}</span>${items}</div>`;
 }
 
+function remainingText(left: number): string {
+  if (game.isDemo) return durationText(left);
+  const days = Math.floor(left / 10);
+  const rest = Math.round((left - days * 10) * 10) / 10;
+  if (days > 0) return rest > 0 ? `${days} 天 ${durationText(rest)}` : `${days} 天`;
+  return durationText(rest);
+}
+
 function timeBar(): string {
   const left = game.timeLeft;
-  const days = Math.floor(left / 10);
-  const hours = left % 10;
-  const remain = game.isDemo ? `${left} 小时` : `${days > 0 ? `${days} 天${hours ? ` ${hours} 小时` : ''}` : `${hours} 小时`}`;
+  const remain = remainingText(left);
   const c = game.current;
   const lastCase = c.id === game.cases.length - 1;
   const lastDemoCase = game.isDemo && lastCase;
   const deadline = c.status === 'active'
-    ? `<small class="case-deadline">${lastDemoCase ? `试玩截止：第 ${game.totalDays} 天 18:00` : lastCase ? `交卷截止：第 ${game.totalDays} 天 18:00` : `本案限时：第 ${c.startDay + 1} 天 08:00`}</small>`
+    ? c.reopened
+      ? '<small class="case-deadline reopened">重新开启 · 不再限时；继续查案照常花时间</small>'
+      : `<small class="case-deadline">${lastDemoCase ? `试玩截止：第 ${game.totalDays} 天 18:00` : lastCase ? `交卷截止：第 ${game.totalDays} 天 18:00` : `本案限时：第 ${c.startDay + 1} 天 08:00`}</small>`
     : '';
-  return `<div class="clock"><strong>第 ${game.day} 天</strong><span>${String(game.slot + 8).padStart(2, '0')}:00</span><small>${game.isDemo ? '距试玩结束' : '距交卷'} ${remain}</small>${deadline}${timeMeter()}</div>`;
+  return `<div class="clock"><strong>第 ${game.day} 天</strong><span>${clockText(game.slot)}</span><small>${game.isDemo ? '距试玩结束' : '距交卷'} ${remain}</small>${deadline}${timeMeter()}</div>`;
 }
 
 function menu(): void {
@@ -622,7 +668,7 @@ function casePage(): void {
   const places = LOCS.map((loc, L) => {
     const tr = s.traces[L];
     const names = tr && tr.length ? tr.map((p) => personName(c, p)).join('、') : '';
-    const state = tr === undefined ? '未查' : tr === null ? '取不到样本' : names ? `名单：${names}` : '名单是空的';
+    const state = tr === undefined ? '未查' : tr === null ? '没查到人 · 可看现场物证' : names ? `名单：${names}` : '名单是空的';
     const tut = game.tutorial && game.tutorialStep === 2 && L === 0 ? ' tut' : '';
     return `<article class="place-card${tut}" data-act="place" data-l="${L}">
       <div class="place-head">${locArt(L)}<h3>${esc(loc)}</h3><span>${L === c.picked.c.scene ? '发现地' : ''}</span></div>
@@ -695,7 +741,8 @@ function casePage(): void {
         ${evGot.length ? `<div class="evidence-grid">${evGot.map((d) => `<article class="evidence-card"><div class="evidence-head"><b>${esc(d.name)}</b></div><p>${annotate(d.desc)}</p></article>`).join('')}</div>` : '<p class="evidence-empty">还没有取得物证。盘查现场、问人时留意随身物件。</p>'}
         <footer class="case-foot"><span>${game.log.slice(-4).map(esc).join(' · ')}</span>${reviewMode || postMode ? '' : '<div class="foot-actions"><button class="btn btn-paper btn-sm" data-act="wait">等到明天</button></div>'}</footer>
       </article>
-      <div class="drawer-backdrop ${drawerOpen ? 'show' : ''}" data-act="drawer-close"></div>
+    </main>
+    <div class="drawer-backdrop ${drawerOpen ? 'show' : ''}" data-act="drawer-close"></div>
       <aside class="action-drawer ${drawerOpen ? 'open' : ''}" ${drawerOpen ? '' : 'inert'}>
         <header class="drawer-head"><div><p class="eyebrow">${postMode ? '判决之后' : '调查'}</p><h2>${postMode ? '人物' : '人 / 地方'}</h2></div><button class="modal-x" data-act="drawer-close">关闭</button></header>
         <p class="drawer-hint">${postMode ? '点一个人，听听判决之后他怎么说。每问一次花 1 小时。' : '问人花 1 小时，查地方花 1 小时；追问、对质不花。关掉调查，卷宗还在这里。'}</p>
@@ -703,7 +750,6 @@ function casePage(): void {
         ${postMode ? `<h3 class="drawer-sec">人</h3>${people}<h3 class="drawer-sec">镇上的人</h3>${locals}` : `<h3 class="drawer-sec">人</h3>${people}<h3 class="drawer-sec">地方</h3>${places}<h3 class="drawer-sec">镇上的人</h3><p class="drawer-hint">他们不是案子里的人；问问街上的风声，也要花时间。</p>${locals}`}
         <footer class="drawer-foot">${postMode ? '' : '<button class="btn btn-seal btn-sm" data-act="verdict">写判决书</button><button class="btn btn-paper btn-sm" data-act="wait">等到明天</button>'}</footer>
       </aside>
-    </main>
     ${reviewMode ? '' : postMode
       ? `<div class="mobile-dock single"><button class="btn btn-seal" data-act="drawer-toggle">${drawerOpen ? '收起人物' : '人物 · 对话'}</button></div>`
       : `<div class="mobile-dock"><button class="btn btn-seal" data-act="drawer-toggle">${drawerOpen ? '收起调查' : '调查 · 人 / 地方'}</button><button class="btn btn-ink" data-act="verdict">写判决书</button></div>`}`;
@@ -760,6 +806,63 @@ function saveProgress(): void {
   }
 }
 
+/**
+ * Hard save before the page/app/process may disappear.
+ * Android triggers this from onPause/onBackPressed; Electron gets a synchronous
+ * IPC write via v2Record.saveSync; browser tabs also save on pagehide.
+ */
+function forceSaveProgress(): void {
+  if (testMode || !game || game.over) return;
+  if (screen !== 'case' && screen !== 'archive') return;
+  const base = record ?? {
+    loop: game.loop,
+    endings: [],
+    achievements: [...game.achievements],
+    lastRun: null,
+  };
+  const next = {
+    ...base,
+    loop: game.loop,
+    achievements: [...new Set([...(base.achievements ?? []), ...game.achievements])],
+    run: snapshotRun(),
+  };
+  record = next;
+  const bridge = window.v2Record as (NonNullable<typeof window.v2Record> & { saveSync?: (r: unknown) => { ok: boolean; error?: string } }) | undefined;
+  if (bridge?.saveSync) {
+    try { bridge.saveSync(next); } catch { /* best effort */ }
+  } else if (bridge) {
+    void bridge.save(next as Parameters<NonNullable<typeof window.v2Record>['save']>[0]).catch(() => {});
+  }
+  try { localStorage.setItem('testimony.v2.record', JSON.stringify(next)); } catch { /* ignore */ }
+}
+
+function setAppBackground(hidden: boolean): void {
+  appInBackground = hidden;
+  if (hidden) {
+    if (music && !music.paused) music.pause();
+  } else if (musicOn && music) {
+    music.play().catch(() => {});
+  }
+}
+
+window.__v2SaveNow = forceSaveProgress;
+window.__v2AppBackground = setAppBackground;
+window.__v2HandleBack = (): boolean => {
+  if (modal) { modal = null; render(); return true; }
+  if (drawerOpen) { setDrawer(false); return true; }
+  return false;
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    setAppBackground(true);
+    forceSaveProgress();
+  } else {
+    setAppBackground(false);
+  }
+});
+window.addEventListener('pagehide', () => forceSaveProgress());
+window.addEventListener('beforeunload', () => forceSaveProgress());
+
 function restoreRun(snap: unknown): void {
   const raw = (snap as { game?: Record<string, unknown> })?.game;
   if (!raw) return;
@@ -770,6 +873,7 @@ function restoreRun(snap: unknown): void {
     ...c,
     session: Object.assign(Object.create(Session.prototype), c.session),
   }));
+  restored.pausedStack = Array.isArray(raw.pausedStack) ? (raw.pausedStack as number[]) : [];
   if (DEMO) {
     restored.totalDays = 2;
     restored.caseLimit = 2;
@@ -836,7 +940,7 @@ function savesBody(): string {
   return `<div class="saves-modal"><h2>卷宗柜</h2>
     <p class="saves-lede">自动存档会继续保留当前进度；这里是三个手动存档位。</p>
     <div class="save-slots">${slots.map((s, i) => `<article class="save-slot">
-      <div class="save-slot-info"><span>存档 ${String(i + 1).padStart(2, '0')}</span>${s ? `<b>${esc(s.title)}</b><p>第 ${s.day} 天 · ${String(s.slot + 8).padStart(2, '0')}:00</p><small>${esc(new Date(s.at).toLocaleString())}</small>` : '<p class="save-empty">空存档</p>'}</div>
+      <div class="save-slot-info"><span>存档 ${String(i + 1).padStart(2, '0')}</span>${s ? `<b>${esc(s.title)}</b><p>第 ${s.day} 天 · ${clockText(s.slot)}</p><small>${esc(new Date(s.at).toLocaleString())}</small>` : '<p class="save-empty">空存档</p>'}</div>
       <div class="save-actions">
         <button class="btn btn-seal btn-sm" data-act="save-slot" data-i="${i}" ${hasCurrent ? '' : 'disabled'}>保存当前</button>
         <button class="btn btn-paper btn-sm" data-act="load-slot" data-i="${i}" ${s ? '' : 'disabled'}>读取</button>
@@ -876,8 +980,14 @@ function openModal(m: NonNullable<Modal>): void {
   renderModal();
   const card = document.querySelector<HTMLElement>('.modal-card');
   if (card) {
+    const chatKinds: Array<NonNullable<Modal>['kind']> = ['talk', 'posttalk', 'bystander', 'advocate', 'place'];
     // An error belongs at the top of the deduction; changing an option keeps the readers place.
-    if (m.kind === 'deduction' && deductionError) card.scrollTop = 0;
+    if (chatKinds.includes(m.kind)) {
+      // Keep the latest exchanged line / extraction result visible instead of resetting to the top.
+      card.scrollTop = card.scrollHeight;
+      const log = card.querySelector<HTMLElement>('.dialogue-log');
+      if (log) log.scrollTop = log.scrollHeight;
+    } else if (m.kind === 'deduction' && deductionError) card.scrollTop = 0;
     else if (sameKind) card.scrollTop = Math.min(prevTop, Math.max(0, card.scrollHeight - card.clientHeight));
   }
 }
@@ -892,23 +1002,39 @@ function performWait(): void {
 function toggleMusic(): void {
   musicOn = !musicOn;
   if (music) {
-    if (musicOn) music.play().catch(() => {});
+    if (musicOn && !appInBackground) music.play().catch(() => {});
     else music.pause();
   }
   render();
 }
 
-function confirmBody(action: 'wait' | 'submit'): string {
+function confirmBody(action: 'wait' | 'submit' | 'reopen', id?: number): string {
   if (action === 'wait') {
     const c = game.current;
     const next = game.cases[game.activeId + 1];
     const todayLeft = 10 - game.slot;
+    const reopened = c?.reopened === true;
     return `<div class="confirm-modal">
       <p class="eyebrow">时间不会回头</p>
-      <h2>放弃「${esc(c?.title ?? '当前案件')}」？</h2>
-      <p>现在等到明天，今天剩下的 <b>${todayLeft} 小时</b>会直接跳过。这一案会按<strong>存疑</strong>归档，不能再补问、补查，也不能再改判。</p>
+      <h2>${reopened ? `等到明天，继续查「${esc(c?.title ?? '当前案件')}」？` : `放弃「${esc(c?.title ?? '当前案件')}」？`}</h2>
+      <p>现在等到明天，今天剩下的 <b>${durationText(todayLeft)}</b>会直接跳过。${reopened ? '这一案已经重新开启，不会被归档；明天可以继续查。' : '这一案会按<strong>存疑</strong>归档，不能再补问、补查，也不能再改判。'}</p>
       <p class="confirm-note">${next ? `明天会打开下一案：${esc(next.title)}。` : '这是最后一案；等到明天会直接进入结局。'}</p>
-      <div class="verdict-actions"><button class="btn btn-paper" data-act="close">继续查案</button><button class="btn btn-seal" data-act="confirm-yes" data-action="wait">放弃本案，等到明天</button></div>
+      <div class="verdict-actions"><button class="btn btn-paper" data-act="close">继续查案</button><button class="btn btn-seal" data-act="confirm-yes" data-action="wait">${reopened ? '等到明天' : '放弃本案，等到明天'}</button></div>
+    </div>`;
+  }
+  if (action === 'reopen') {
+    const c = id !== undefined ? game.cases[id] : game.current;
+    const info = c ? game.reopenInfo(c) : { cost: 0, reason: '找不到这一案。' };
+    if (!c || info.reason) {
+      return `<div class="confirm-modal"><p class="eyebrow">超时归档</p><h2>现在不能重开</h2><p>${esc(info.reason)}</p><div class="verdict-actions"><button class="btn btn-paper" data-act="close">知道了</button></div></div>`;
+    }
+    const paused = game.current && game.current.id !== c.id && game.current.status === 'active' ? game.current : null;
+    return `<div class="confirm-modal">
+      <p class="eyebrow">超时归档 · 重新开启</p>
+      <h2>花 ${info.cost} 小时重开「${esc(c.title)}」？</h2>
+      <p>重开后，这一案会回到可调查状态，<b>不再限时</b>；后续问人、盘查照常花时间。</p>
+      <p class="confirm-note">${paused ? `当前「${esc(paused.title)}」会先暂停；等这一案判决归档后可以回到它（不会因这段时间超时）。` : '重开后从当前时间继续。'} 重开后剩余 ${durationText(game.timeLeft - info.cost)}。</p>
+      <div class="verdict-actions"><button class="btn btn-paper" data-act="close">先不重开</button><button class="btn btn-seal" data-act="confirm-yes" data-action="reopen" data-id="${c.id}">花 ${info.cost} 小时重开</button></div>
     </div>`;
   }
   const hasNext = game.activeId < game.cases.length - 1;
@@ -916,7 +1042,7 @@ function confirmBody(action: 'wait' | 'submit'): string {
   return `<div class="confirm-modal">
     <p class="eyebrow">落笔之前</p>
     <h2>${game.isDemo ? '结束试玩？' : hasNext ? '提前交卷？' : '交卷？'}</h2>
-    <p>${game.isDemo ? '试玩会在这里结束。' : `还有 <b>${game.timeLeft} 小时</b>没有用完。现在交卷，剩下的日子会直接跳过，未归档的案件不再审理。`}</p>
+    <p>${game.isDemo ? '试玩会在这里结束。' : `还有 <b>${durationText(game.timeLeft)}</b>没有用完。现在交卷，剩下的日子会直接跳过，未归档的案件不再审理。`}</p>
     <p class="confirm-note">${game.isDemo ? `已经交出 ${solved} / ${game.cases.length} 份判决。` : `目前归档 ${solved} / ${game.cases.length} 案。交卷后不能再补问、补查或改判。`}</p>
     <div class="verdict-actions"><button class="btn btn-paper" data-act="close">继续查案</button><button class="btn btn-seal" data-act="confirm-yes" data-action="submit">${game.isDemo ? '结束试玩' : '确认交卷'}</button></div>
   </div>`;
@@ -982,19 +1108,20 @@ function renderModal(): void {
     body = `<div class="event-modal"><p class="eyebrow">意外</p><h2>${esc(ev.event.title)}</h2><p>${esc(ev.event.text)}</p>
       <div class="choices">${ev.event.choices.map((ch,i)=>`<button class="choice" data-act="event-choice" data-i="${i}"><b>${String.fromCharCode(65+i)}</b>${esc(ch.label)}</button>`).join('')}</div></div>`;
   } else if (modal.kind === 'confirm') {
-    body = confirmBody(modal.action);
+    body = confirmBody(modal.action, modal.id);
   } else if (modal.kind === 'ach') {
     body = achievementsBody();
     title = '成就';
   } else if (modal.kind === 'help') {
     title = '怎么玩';
-    body = `<div class="help-modal"><p>${DEMO ? '试玩版开放前两天、前两案，共 20 个小时。' : '六天，六十个小时。'}问人 / 查地方各花 1 小时；追问、对质、核对自首、写判决不花时间。</p><p>点人打开对话，点地方查物证。判完即归档，调查结束；之后可以回看卷宗，或进入判决之后的人物对话。下一案次日才出现。</p><p>每天开始时可能发生意外事件，三选一；有些选择会给你线索，有些会浪费时间，极少数会要你的命。</p><p>带虚线的词是旧时说法或案子里的物件，光标停上去能看到简略解释。</p><p>“等到明天”会跳过今天剩下的时间；如果手头的案子还没判，它会按存疑归档。交卷前也会再确认一次。</p><p>推演卡住时，可以点“提示”：先指回卷宗，再排除，最后才直接核对。提示不花时间。</p>${MOBILE ? '' : '<p class="help-keys">快捷键：<b>D</b> 调查 · <b>V</b> 写判决书 · <b>M</b> 音乐 · <b>?</b> 玩法 · <b>Esc</b> 关闭</p>'}${DEMO ? '<p class="ng-line">完整版包含五天、五案，以及判决之后对每个人的追问。</p>' : ''}<button class="btn btn-seal" data-act="close">知道了</button></div>`;
+    body = `<div class="help-modal"><p>${DEMO ? '试玩版开放前两天、前两案，共 20 个小时。' : '六天，六十个小时。'}问人 / 查地方各花 1 小时；追问、对质、核对自首、写判决不花时间。</p><p>点人打开对话；点地方可以盘查，也可以不花时间“看门窗和地面”。“看”能发现现场物证；询问会取得随身物证。取得物证时会在当场显示，并记入卷宗。</p><p>推演只能敲定一次。敲定后不能修改，接下来选择怎么结案；确认判决后立刻归档。还原程度（对上的项 / 全部项）越高，判决后深究案件越省时间（最多原价，最少 30 分钟）。</p><p>因超时归档的案件，可以在案后第一天花 5 小时、第二天花 3 小时重新开启；重开后不再限时，继续问人、盘查照常花时间。重开旧案时，当前案会暂停，等旧案判决后再回来。</p><p>每天开始时可能发生意外事件，三选一；有些选择会给你线索，有些会浪费时间，极少数会要你的命。</p><p>案件原貌、当天真实去向与人物支线，不在单案归档时公布，而在全部任期结束后的“完整剧情”里一起展开。</p><p>推演里的提示不会替你说出没查到的内容：线索不够时，会先让你回卷宗补查；线索够了才逐层给提示。提示不花时间。</p><p>带虚线的词是旧时说法或案子里的物件，光标停上去能看到简略解释。</p><p>“等到明天”会跳过今天剩下的时间；如果手头的案子还没判，它会按存疑归档。交卷前也会再确认一次。应用切到后台会暂停音乐，并在退到后台或离开前强制保存进度。</p>${MOBILE ? '' : '<p class="help-keys">快捷键：<b>D</b> 调查 · <b>V</b> 写判决书 · <b>M</b> 音乐 · <b>?</b> 玩法 · <b>Esc</b> 关闭</p>'}${DEMO ? '<p class="ng-line">完整版包含六天、六案，以及判决之后对每个人的追问。</p>' : ''}<button class="btn btn-seal" data-act="close">知道了</button></div>`;
   }
   app.innerHTML = `${screen === 'menu' ? '<div class="grain"></div>' : ''}<div class="modal-backdrop"><div class="modal-card ${modal.kind === 'verdict' ? 'verdict-paper' : ''}">${title?`<h2 class="modal-title">${esc(title)}</h2>`:''}<button class="modal-x" data-act="close">关闭</button>${body}</div></div>`;
 }
 
 function talkBody(p: number): string {
   const c = game.current;
+  syncEvidence(c);
   const prof = person(c, p);
   const s = c.session;
   const claim = s.claims[p];
@@ -1034,9 +1161,14 @@ function talkBody(p: number): string {
   const log = turns.map((t) => t.who === 'stage'
     ? `<p class="dialog-stage">${esc(t.text)}</p>`
     : `<div class="dialog-row ${t.who === 'you' ? 'you' : 'them'}"><span>${t.who === 'you' ? '你' : esc(prof.name)}</span><p>${annotate(t.text)}</p></div>`).join('');
+  const evidenceGain = evidenceFromPerson(c, p);
+  const gainHtml = evidenceGain.length
+    ? `<div class="evidence-gain"><p class="evidence-gain-title">取得物证</p>${evidenceGain.map((d) => `<div class="evidence-gain-item"><b>${esc(d.name)}</b>${d.key ? '<em>关键</em>' : ''}<p>${annotate(d.desc)}</p></div>`).join('')}</div>`
+    : '';
   return `<div class="talk-modal"><div class="talk-head">${avatar(prof)}<div><h2>${esc(prof.name)}</h2><p>${esc(prof.role)}</p></div></div>
     ${game.priorFor(c,p) ? `<p class="prior-line">他看了你一眼：“上次在${esc(game.priorFor(c,p)!)}，你也是这么问的。”</p>` : game.loop > 1 ? `<p class="ng-line">${esc(prof.ng ?? '我是不是在哪见过你？')}</p>` : ''}
     <div class="dialogue-log">${log}</div>
+    ${gainHtml}
     ${extra}
     <div class="choices">${choices.join('')}</div></div>`;
 }
@@ -1087,20 +1219,22 @@ function postTalkBody(m: { p?: number; b?: string }): string {
   const askedDetail = preDetail > 0;
   const askedWhy = m.p !== undefined && c.whyAsked.includes(m.p);
   const has = (kind: string): boolean => postAsked.includes(`${key}:${kind}`);
-  const costs = POST_COSTS[prof.id] ?? { after: 1, before: 2, detail: 2, why: 2 };
+  const costText = (kind: 'after' | 'before' | 'detail' | 'why'): string => durationText(postCostFor(c, prof, kind));
+  const ratioPct = Math.round(caseDeductionRatio(c) * 100);
   const choices: string[] = [];
-  if (!has('after')) choices.push(`<button class="choice" data-act="post-question" data-kind="after" data-p="${m.p ?? ''}" data-b="${m.b ?? ''}"><b>后</b>判决之后，你打算怎么办？<small>（花 ${costs.after} 小时）</small></button>`);
-  if (!askedBefore && !has('before') && prof.tell) choices.push(`<button class="choice" data-act="post-question" data-kind="before" data-p="${m.p ?? ''}" data-b="${m.b ?? ''}"><b>前</b>案发前，你做了什么？<small>（花 ${costs.before} 小时）</small></button>`);
+  if (!has('after')) choices.push(`<button class="choice" data-act="post-question" data-kind="after" data-p="${m.p ?? ''}" data-b="${m.b ?? ''}"><b>后</b>判决之后，你打算怎么办？<small>（花 ${costText('after')}）</small></button>`);
+  if (!askedBefore && !has('before') && prof.tell) choices.push(`<button class="choice" data-act="post-question" data-kind="before" data-p="${m.p ?? ''}" data-b="${m.b ?? ''}"><b>前</b>案发前，你做了什么？<small>（花 ${costText('before')}）</small></button>`);
   const detailOpen = askedBefore || has('before');
-  if (detailOpen && !askedDetail && !has('detail') && prof.detailQuestion && prof.detail) choices.push(`<button class="choice" data-act="post-question" data-kind="detail" data-p="${m.p ?? ''}" data-b="${m.b ?? ''}"><b>细</b>${esc(prof.detailQuestion)}<small>（花 ${costs.detail} 小时）</small></button>`);
-  if (detailOpen && (preDetail >= 1 || has('detail')) && preDetail < 2 && !has('detail2') && prof.detail2Question && prof.detail2) choices.push(`<button class="choice" data-act="post-question" data-kind="detail2" data-p="${m.p ?? ''}" data-b="${m.b ?? ''}"><b>续</b>${esc(prof.detail2Question)}<small>（花 ${costs.detail} 小时）</small></button>`);
-  if (detailOpen && (preDetail >= 2 || has('detail2')) && preDetail < 3 && !has('detail3') && prof.detail3Question && prof.detail3) choices.push(`<button class="choice" data-act="post-question" data-kind="detail3" data-p="${m.p ?? ''}" data-b="${m.b ?? ''}"><b>续</b>${esc(prof.detail3Question)}<small>（花 ${costs.detail} 小时）</small></button>`);
-  if ((askedBefore || has('before')) && !askedWhy && !has('why') && prof.whyQuestion && prof.why) choices.push(`<button class="choice" data-act="post-question" data-kind="why" data-p="${m.p ?? ''}" data-b="${m.b ?? ''}"><b>问</b>${esc(prof.whyQuestion)}<small>（花 ${costs.why} 小时）</small></button>`);
+  if (detailOpen && !askedDetail && !has('detail') && prof.detailQuestion && prof.detail) choices.push(`<button class="choice" data-act="post-question" data-kind="detail" data-p="${m.p ?? ''}" data-b="${m.b ?? ''}"><b>细</b>${esc(prof.detailQuestion)}<small>（花 ${costText('detail')}）</small></button>`);
+  if (detailOpen && (preDetail >= 1 || has('detail')) && preDetail < 2 && !has('detail2') && prof.detail2Question && prof.detail2) choices.push(`<button class="choice" data-act="post-question" data-kind="detail2" data-p="${m.p ?? ''}" data-b="${m.b ?? ''}"><b>续</b>${esc(prof.detail2Question)}<small>（花 ${costText('detail')}）</small></button>`);
+  if (detailOpen && (preDetail >= 2 || has('detail2')) && preDetail < 3 && !has('detail3') && prof.detail3Question && prof.detail3) choices.push(`<button class="choice" data-act="post-question" data-kind="detail3" data-p="${m.p ?? ''}" data-b="${m.b ?? ''}"><b>续</b>${esc(prof.detail3Question)}<small>（花 ${costText('detail')}）</small></button>`);
+  if ((askedBefore || has('before')) && !askedWhy && !has('why') && prof.whyQuestion && prof.why) choices.push(`<button class="choice" data-act="post-question" data-kind="why" data-p="${m.p ?? ''}" data-b="${m.b ?? ''}"><b>问</b>${esc(prof.whyQuestion)}<small>（花 ${costText('why')}）</small></button>`);
   choices.push(`<button class="choice" data-act="close"><b>退</b>${turns.length || preTurns.length ? '不再问了。' : '先不问了。'}</button>`);
   const preLog = preTurns.map((t) => `<div class="dialog-row you"><span>你</span><p>${annotate(t.q)}</p></div><div class="dialog-row them"><span>${esc(prof.name)}</span><p>${annotate(t.a)}</p></div>`).join('');
   const postLog = turns.map((t) => `<div class="dialog-row you"><span>你</span><p>${annotate(t.q)}</p></div><div class="dialog-row them"><span>${esc(prof.name)}</span><p>${annotate(t.a)}</p></div>`).join('');
   return `<div class="talk-modal"><p class="eyebrow">判决之后</p>
     <div class="talk-head">${avatar(prof)}<div><h2>${esc(prof.name)}</h2><p>${esc(prof.role)} · ${prof.age} 岁</p></div></div>
+    <p class="post-bonus">本案推演还原程度 <b>${ratioPct}%</b> · 判决后深究已按比例缩短用时（最低 30 分钟）</p>
     <div class="dialogue-log">${preTurns.length || turns.length
       ? `${preTurns.length ? '<p class="dialog-stage">（判案前）</p>' : ''}${preLog}${turns.length ? '<p class="dialog-stage">（判案后）</p>' : ''}${postLog}`
       : '<p class="dialog-stage">（他看了你一眼，没有先开口。）</p>'}</div>
@@ -1109,10 +1243,11 @@ function postTalkBody(m: { p?: number; b?: string }): string {
 
 function placeBody(L: number): string {
   const c = game.current;
+  syncEvidence(c);
   const s = c.session;
   const tr = s.traces[L];
   const names = tr && tr.length ? tr.map((p) => personName(c, p)).join('、') : '';
-  const state = tr === undefined ? '还没有查。' : tr === null ? '取不到样本。' : names ? `名单：${names}。` : '名单是空的。';
+  const state = tr === undefined ? '还没有盘查。' : tr === null ? '没有查到可核对的人。' : names ? `名单：${names}。` : '名单是空的。';
   const intro = [
     '你站在门口。屋里比外面冷，光线从窗纸后面透进来。',
     '地上有扫过的痕迹，桌脚的灰里留着一道印子。',
@@ -1121,13 +1256,19 @@ function placeBody(L: number): string {
   ][L % 4]!;
   const choices = tr === undefined
     ? `<button class="choice" data-act="survey-go" data-l="${L}"><b>查</b>开始盘查。<small>花 1 小时</small></button>
-       ${c.looked.includes(L) ? '' : `<button class="choice" data-act="place-flavor" data-l="${L}"><b>看</b>先看门窗和地面。<small>不花时间，只看一次</small></button>`}
+       ${c.looked.includes(L) ? '' : `<button class="choice" data-act="place-flavor" data-l="${L}"><b>看</b>先看门窗和地面，找现场物证。<small>不花时间，只看一次</small></button>`}
        <button class="choice" data-act="close"><b>退</b>先不查这里。</button>`
-    : `<button class="choice" data-act="close"><b>合</b>把这里记进卷宗。</button>`;
+    : `${c.looked.includes(L) ? '' : `<button class="choice" data-act="place-flavor" data-l="${L}"><b>看</b>再看一遍门窗和地面，找现场物证。<small>不花时间，只看一次</small></button>`}
+       <button class="choice" data-act="close"><b>合</b>把这里记进卷宗。</button>`;
+  const evidenceGain = evidenceAtPlace(c, L);
+  const gainHtml = evidenceGain.length
+    ? `<div class="evidence-gain"><p class="evidence-gain-title">取得物证</p>${evidenceGain.map((d) => `<div class="evidence-gain-item"><b>${esc(d.name)}</b>${d.key ? '<em>关键</em>' : ''}<p>${annotate(d.desc)}</p></div>`).join('')}</div>`
+    : '';
   return `<div class="place-modal"><p class="eyebrow">盘查</p><h2>${esc(LOCS[L])}</h2>
     <p class="narration">（${annotate(intro)}）</p>
     ${placeLines.length ? `<div class="talk-lines">${placeLines.map((x)=>`<p>${annotate(x)}</p>`).join('')}</div>` : ''}
     <p class="place-result">${esc(state)}</p>
+    ${gainHtml}
     <div class="choices">${choices}</div></div>`;
 }
 
@@ -1177,13 +1318,12 @@ function advocateBody(): string {
 
 function showArchive(v: Parameters<V2Game['judge']>[1]): void {
   const c = game.current;
-  const special = specialFor(c);
-  const mq = methodQuiz(c);
-  const tl = timelineFor(c);
-  const keyEv = evidenceDefs(c).find((d) => d.key);
-  c.deductionCorrect = deduction.time === c.picked.c.t && deduction.scene === c.picked.c.scene && (!special || deduction.special === special.answer) && (!mq || deduction.method === mq.answer) && deduction.culprit === c.picked.c.culprit && (!tl.length || (deduction.timeline ?? []).join(',') === tl.map((_, i) => i).join(',')) && (!keyEv || deduction.evidence === keyEv.id);
+  const score = deductionScoreFor(c);
+  c.deductionRatio = score.ratio;
+  c.deductionCorrect = score.correct === score.total;
   const ep = game.judge(c, v);
   if (!ep) return;
+  c.epilogue = ep;
   archiveEp = ep;
   archiveVerdict = v;
   modal = null;
@@ -1251,6 +1391,21 @@ const POST_COSTS: Record<string, { after: number; before: number; detail: number
   han2: { after: 1, before: 1, detail: 1, why: 2 },
 };
 
+function caseDeductionRatio(c: V2Case): number {
+  return typeof c.deductionRatio === 'number' ? c.deductionRatio : c.deductionCorrect === true ? 1 : 0;
+}
+
+/**
+ * 判决后深究案件的时间代价：以敲定推演的还原程度缩减：
+ * 还原 0% → 原价；还原 100% → 最低 30 分钟；中间按比例，最多原值、最少 30 分钟。
+ */
+function postCostFor(c: V2Case, prof: ReturnType<typeof person>, kind: 'after' | 'before' | 'detail' | 'why'): number {
+  const base = (POST_COSTS[prof.id] ?? { after: 1, before: 2, detail: 2, why: 2 })[kind] ?? 2;
+  const ratio = Math.max(0, Math.min(1, caseDeductionRatio(c)));
+  const raw = base * (1 - ratio);
+  return Math.min(base, Math.max(0.5, Math.round(raw * 2) / 2));
+}
+
 function postVerdictLine(c: V2Case, prof: ReturnType<typeof person>): string {
   const v = archiveVerdict;
   if (!v) return '“案子结了。你还想问什么？”';
@@ -1286,12 +1441,18 @@ function archiveIndexBody(): string {
   if (!solved.length) return '<p class="archive-empty">还没有归档的案子。</p>';
   return `<div class="archive-index-list">${solved.map((c) => {
     const meta = c.session.meta;
-    return `<button class="archive-index-card" data-act="prior" data-id="${c.id}">
+    const info = c.status === 'failed' ? game.reopenInfo(c) : null;
+    const reopen = c.status === 'failed'
+      ? `<div class="reopen-row">${info!.reason
+          ? `<span class="reopen-note">${esc(info!.reason)}</span>`
+          : `<span class="reopen-cost">超时归档 · 花 ${info!.cost} 小时可重新开启</span><button class="btn btn-seal btn-sm" data-act="reopen-timed" data-id="${c.id}">重新开启</button>`}</div>`
+      : '';
+    return `<div class="archive-index-item"><button class="archive-index-card" data-act="prior" data-id="${c.id}">
       <span class="archive-index-day">第 ${game.cases.indexOf(c) + 1} 案</span>
       <b>${esc(c.title)}</b>
       <p>${esc(meta.victim)}</p>
       <em>${esc(caseVerdictText(c))}</em>
-    </button>`;
+    </button>${reopen}</div>`;
   }).join('')}</div>`;
 }
 
@@ -1308,7 +1469,6 @@ function priorCaseBody(id: number): string {
     ${caseArt(script.id)}
     <p class="prior-victim">${esc(c.session.meta.victim)}</p>
     <div class="case-brief">${section('案发之前', brief.before)}${section('案发当时', brief.during)}${section('案发之后', brief.after)}</div>
-    ${(() => { const rec = CASE_RECON[script.id] ?? []; return rec.length ? `<section class="case-recon"><h3>全案还原</h3>${rec.map((x) => `<p>${annotate(x)}</p>`).join('')}</section>` : ''; })()}
     <h3 class="sec-title">人物生平</h3>
     <div class="cast-grid">${cast.map((p) => `<article class="cast-card"><div class="cast-head">${avatar(p)}<div><h3>${esc(p.name)}</h3><p>${esc(p.role)} · ${p.age} 岁</p></div></div><p class="cast-bio">${annotate(p.bio ?? '')}</p></article>`).join('')}</div>
     <div class="verdict-actions"><button class="btn btn-paper" data-act="archive-index">返回归档列表</button><button class="btn btn-paper" data-act="close">合上</button></div>
@@ -1320,30 +1480,24 @@ function renderArchive(): void {
   document.body.classList.remove('modal-open');
   document.documentElement.classList.remove('modal-open');
   const c = game.current;
-  const ep = archiveEp;
-  if (!ep) return;
-  const meta = c.session.meta;
-  const observer = [
-    `书记员把「${c.title}」的卷宗合上，在封皮上写下归档日期。`,
-    `案由是${meta.victim}身死；判决书上的结论是${archiveVerdictText(archiveVerdict!)}。`,
-    '旁听席散得很慢。有人回头看了一眼，有人没有。',
-    '纸上留下了案由、判决、当晚去向；至于对错，纸没有替谁说话。',
-  ];
-  const aftermath = ep.aftermath.map((x) => x.replace(/你/g, '法官'));
-  const recon = CASE_RECON[CASE_SCRIPTS[c.id]?.id ?? ''] ?? [];
+  if (!archiveEp) return;
   const nextMeta = game.cases[game.activeId + 1] ?? null;
   const hasNext = nextMeta !== null;
   const available = nextMeta !== null && game.day >= nextMeta.startDay;
+  const paused = game.pausedStack.length ? game.cases[game.pausedStack[game.pausedStack.length - 1]!] : null;
   const lastDemo = game.isDemo && !hasNext;
   const submitLabel = game.isDemo ? '结束试玩' : hasNext ? '提前交卷' : '交卷';
-  const note = lastDemo
+  const note = paused
+    ? `旧案已重新判决归档；「${paused.title}」还在等你。`
+    : lastDemo
     ? '试玩的两天到这里。可以回看卷宗，或进入判决之后的人物对话；准备好后点“结束试玩”。'
     : available
       ? '有新案到了，可以现在接；也可以继续留在镇上。'
       : hasNext
         ? '今天能查的已经查完了。可以回看卷宗，或进入判决之后的人物对话；也可以直接等到明天。'
         : '手头的案卷都归档了；可以回看卷宗，或进入判决之后的人物对话；也可以交卷。';
-  const actions = `${available ? `<button class="btn btn-seal" data-act="archive-continue">接案</button>` : ''}<button class="btn btn-paper" data-act="archive-review">回看卷宗</button><button class="btn btn-paper" data-act="archive-index">归档卷宗</button>${lastDemo || !hasNext ? '' : '<button class="btn btn-paper" data-act="archive-wait">等到明天</button>'}<button class="btn btn-paper" data-act="archive-submit">${submitLabel}</button><button class="btn btn-paper" data-act="menu">回到封面</button>`;
+  const actions = `${paused ? `<button class="btn btn-seal" data-act="archive-resume">回到「${esc(paused.title)}」</button>` : available ? `<button class="btn btn-seal" data-act="archive-continue">接案</button>` : ''}<button class="btn btn-paper" data-act="archive-review">回看卷宗</button><button class="btn btn-paper" data-act="archive-index">归档卷宗</button>${paused || lastDemo || !hasNext ? '' : '<button class="btn btn-paper" data-act="archive-wait">等到明天</button>'}<button class="btn btn-paper" data-act="archive-submit">${submitLabel}</button><button class="btn btn-paper" data-act="menu">回到封面</button>`;
+  const pct = Math.round((c.deductionRatio ?? 0) * 100);
   app.innerHTML = `<div class="grain"></div><main class="archive-page page-enter">
     ${timeBar()}
     <div class="archive-sheet">
@@ -1351,15 +1505,11 @@ function renderArchive(): void {
       <p class="eyebrow">卷宗归档 · ${esc(c.title)}</p>
       <h1>${esc(c.title)}</h1>
       ${caseArt(CASE_SCRIPTS[c.id]?.id ?? '')}
-      <p class="deduction-review">推演：${c.deductionCorrect === true ? '时刻、现场、真凶、手法和物证都与卷宗对上了。' : '你写下的推演至少有一处和卷宗对不上。这一判在纸面上站不住。'}</p>
+      <p class="deduction-review">推演还原程度：<b>${pct}%</b>。${c.deductionCorrect === true ? '时刻、发现地、真凶、手法和物证都与卷宗对上了。' : '至少有一处和卷宗对不上。这一判在纸面上站不住。'}</p>
+      <p class="archive-sealed">卷宗已封存。案件原貌、当天真实去向与人物支线，将在全部任期结束后一并展开。</p>
       ${c.postInsight >= 3 ? `<p class="archive-post-note">判决之后记下 ${c.postInsight} 段话；这些话会随卷宗带到下一案，成为一条新线索。</p>` : ''}
-      ${recon.length ? `<section class="case-recon"><h3>全案还原</h3>${recon.map((x) => `<p>${annotate(x)}</p>`).join('')}</section>` : ''}
       <p class="archive-court">城关镇人民法院 · 案卷 076-041</p>
-      <div class="archive-ruling">${ep.ruling.map((x) => `<p>${annotate(x)}</p>`).join('')}</div>
-      <div class="archive-body">${observer.map((x) => `<p>${annotate(x)}</p>`).join('')}${aftermath.map((x) => `<p>${annotate(x)}</p>`).join('')}</div>
-      <h2 class="archive-sub">当天真实去向</h2>
-      <div class="archive-truth">${ep.truth.map((x) => `<p>${annotate(x)}</p>`).join('')}</div>
-      <p class="archive-choice-note">${game.isDemo ? '距试玩结束还有' : '距交卷还有'} <b>${game.timeLeft} 小时</b>。${note}</p>
+      <p class="archive-choice-note">${game.isDemo ? '距试玩结束还有' : '距交卷还有'} <b>${durationText(game.timeLeft)}</b>。${note}</p>
       ${archiveWalkNote ? `<p class="archive-walk-note">${annotate(archiveWalkNote)}</p>` : ''}
     </div>
   </main>
@@ -1406,7 +1556,7 @@ function specialFor(c: V2Case): SpecialCheck | null {
 type DeductKey = 'time' | 'scene' | 'special' | 'method' | 'culprit' | 'timeline' | 'evidence';
 interface DeductIssue { key: DeductKey; label: string; state: 'missing' | 'wrong'; }
 const DEDUCT_LABELS: Record<DeductKey, string> = {
-  time: '死亡时刻', scene: '第一现场', special: '案件特殊判断', method: '作案方式',
+  time: '死亡时刻', scene: '发现地', special: '案件特殊判断', method: '作案方式',
   culprit: '真凶', timeline: '事件顺序', evidence: '物证',
 };
 
@@ -1444,6 +1594,83 @@ function deductionErrorText(): string {
   return '';
 }
 
+/** 还原程度：七项中与卷宗对得上的比例（没有特殊判断的案子不把那一项计入分母）。 */
+function deductionScoreFor(c: V2Case): { correct: number; total: number; ratio: number } {
+  const sp = specialFor(c);
+  const mq = methodQuiz(c);
+  const tl = timelineFor(c);
+  const keyEv = evidenceDefs(c).find((d) => d.key);
+  const checks: boolean[] = [
+    deduction.time === c.picked.c.t,
+    deduction.scene === c.picked.c.scene,
+  ];
+  if (sp) checks.push(deduction.special === sp.answer);
+  if (mq) checks.push(deduction.method === mq.answer);
+  checks.push(deduction.culprit === c.picked.c.culprit);
+  if (tl.length) checks.push((deduction.timeline ?? []).join(',') === tl.map((_, i) => i).join(','));
+  if (keyEv) checks.push(deduction.evidence === keyEv.id);
+  const correct = checks.filter(Boolean).length;
+  return { correct, total: checks.length, ratio: checks.length ? correct / checks.length : 0 };
+}
+
+function askedCount(c: V2Case): number {
+  return c.session.claims.filter((x) => x !== null).length;
+}
+
+function keyEvidenceGot(c: V2Case): boolean {
+  const key = evidenceDefs(c).find((d) => d.key);
+  return Boolean(key && c.evidence.includes(key.id));
+}
+
+function specialReady(c: V2Case): boolean {
+  const sp = specialFor(c);
+  if (!sp) return true;
+  if (sp.kind === 'loc') return c.evidence.some((id) => evidenceDefs(c).find((d) => d.id === id)?.source.kind === 'M');
+  return askedCount(c) >= 3;
+}
+
+/** What still has to be investigated before a deduction section is revealed / helpers may speak about it. */
+function hintLocked(c: V2Case, key: DeductKey): boolean {
+  if (key === 'special') return !specialReady(c);
+  if (key === 'culprit') return !keyEvidenceGot(c) || askedCount(c) < 3;
+  if (key === 'timeline') return !keyEvidenceGot(c) || c.evidence.length < 2;
+  if (key === 'evidence') return !keyEvidenceGot(c);
+  return false;
+}
+
+function hintNeedText(c: V2Case, key: DeductKey): string {
+  if (key === 'special') {
+    const sp = specialFor(c);
+    if (sp?.kind === 'loc') return '你还没查到尸体被移动过的痕迹。先回卷宗盘查与现场有关的物证；查到之后，这一问才会出现。';
+    return `口供还不够。先回卷宗多问几个人（已问 ${askedCount(c)} / 5），再判断谁在替谁遮掩；问够三人后这一问才会出现。`;
+  }
+  if (key === 'culprit') return `你还没拿到关键物证，或口供问得不够（已问 ${askedCount(c)} / 5，物证 ${c.evidence.length} 件）。先把现场物证和至少三人的说法对上，再来指认真凶。`;
+  if (key === 'timeline') return `手里的线索还排不出先后（物证 ${c.evidence.length} 件，已问 ${askedCount(c)} / 5）。先回卷宗拿到关键物证和至少另一件线索、问过人，事件顺序才会展开。`;
+  if (key === 'evidence') return '你还没拿到关键物证。回卷宗先看现场、盘查或问人；没探索出来的物证不会出现在推演选项里。';
+  return '';
+}
+
+function deductionHintTarget(c: V2Case): { issue: DeductIssue | null; locked: boolean; need: string } {
+  const issues = deductionIssues();
+  if (!issues.length) return { issue: null, locked: false, need: '' };
+  const open = issues.find((i) => !hintLocked(c, i.key));
+  const target = open ?? issues[0]!;
+  const locked = hintLocked(c, target.key);
+  return { issue: target, locked, need: locked ? hintNeedText(c, target.key) : '' };
+}
+
+function deductionIncompleteText(): string {
+  const c = game.current;
+  const missing = deductionIssues().filter((i) => i.state === 'missing');
+  if (!missing.length || !c) return '';
+  const locked = missing.filter((i) => hintLocked(c, i.key)).map((i) => i.label);
+  const open = missing.filter((i) => !hintLocked(c, i.key)).map((i) => i.label);
+  if (locked.length) {
+    return `推演还没有填完：${open.length ? `还没有选定${open.join('、')}；` : ''}${locked.join('、')}还没有解锁——先回卷宗补齐线索。`;
+  }
+  return `推演还没有填完：还没有选定${open.join('、')}。`;
+}
+
 /** Three-step hint for the first unresolved deduction item: 1 = where to look, 2 = narrow down, 3 = answer. */
 function deductionHint(issue: DeductIssue, level: number): string {
   const c = game.current!;
@@ -1454,15 +1681,6 @@ function deductionHint(issue: DeductIssue, level: number): string {
   const tl = timelineFor(c);
   const keyEv = evidenceDefs(c).find((d) => d.key);
   const keyEvGot = Boolean(keyEv && c.evidence.includes(keyEv.id));
-  const keySource = keyEv?.source;
-  const keyWhere = keySource?.kind === 'scene'
-    ? `「${LOCS[k.scene]}」`
-    : keySource?.kind === 'M'
-      ? `「${LOCS[k.M >= 0 ? k.M : k.scene]}」`
-      : keySource?.kind === 'ask'
-        ? `「${personName(c, keySource.p)}」`
-        : '';
-  const keyAction = keySource?.kind === 'ask' ? `去问${keyWhere}，留意随身物件` : `去盘查${keyWhere}`;
   const wrongTimes = rotate(Array.from(new Set([k.t, (k.t + 3) % SLOTS.length, (k.t + 7) % SLOTS.length])), c.id + 1)
     .filter((t) => t !== k.t).map((t) => SLOTS[t]);
   if (level <= 1) {
@@ -1471,8 +1689,8 @@ function deductionHint(issue: DeductIssue, level: number): string {
         ? '死亡时刻就写在卷宗开头；再对照验尸报告和“案发当时”的描述——毒是什么时候发作的？'
         : '“死亡时刻”和卷宗对不上。回去看验尸报告和“案发当时”：死者是什么时候喝下/遇上的？';
       case 'scene': return issue.state === 'missing'
-        ? '发现地不等于第一现场。先看物证里有没有拖痕、足迹、门锁这些“人是怎么到那里”的痕迹。'
-        : '“第一现场”和卷宗对不上。先看发现地，再看有没有拖痕、脚印或门锁这些搬运痕迹。';
+        ? '发现地就写在卷宗开头“发现地”一栏；看尸体是在哪里被发现的。'
+        : '“发现地”和卷宗对不上。回去看卷宗开头写的“发现地”，不要把它和“第一现场”混为一谈。';
       case 'special': return '这一问的答案不在选项里，在卷宗的矛盾里：把几个人的说法和物证摆在一起，看谁在替别人遮掩。';
       case 'method': return `卷宗上写着“本案破法：${CASE_METHODS[id] ?? ''}”。先想清楚这句话对应哪一种作案方式。`;
       case 'culprit': return '真凶不一定是自首的人，也不一定是说话最响的人。把每个人“那晚在哪”的说法和物证逐条对。';
@@ -1480,7 +1698,7 @@ function deductionHint(issue: DeductIssue, level: number): string {
       case 'evidence': return issue.state === 'missing'
         ? keyEvGot
           ? '关键物证就在你拿到的物证里；只有一件能同时解释时刻、现场和真凶。别只看名字，读说明。'
-          : '你还没有拿到关键物证。先把发现地、第一现场和相关的人再查一遍；它不会自己出现在卷宗里。'
+          : '你还没有拿到关键物证。先回卷宗看现场、盘查或问人；没探索出来的东西不会出现在推演里。'
         : '你选的物证和卷宗对不上。只有一件能同时解释时刻、现场和真凶，回去逐条读物证说明。';
     }
   }
@@ -1489,9 +1707,7 @@ function deductionHint(issue: DeductIssue, level: number): string {
       case 'time':
         return `时间选项里只有一个能和验尸报告对上${wrongTimes.length ? `；「${wrongTimes[0]}」是拿来凑数的` : ''}。别按发现尸体的时间选。`;
       case 'scene':
-        return k.M >= 0
-          ? `这案里尸体被人搬动过：发现地「${LOCS[k.scene]}」不是第一现场。去查另一处真正出事的地方。`
-          : '这一案没有搬尸的迹象；第一现场就是死者真正出事的地方，物证会指向它，不一定是发现地。';
+        return `发现地是卷宗上写明的发现尸体之处：「${LOCS[k.scene]}」。${k.M >= 0 ? '如果尸体被移动过，“第一现场”会在下面的特殊判断里单独问；那是另一项。' : '这一案没有搬尸的迹象，发现地也就是案发地。'}`;
       case 'special':
         if (sp?.kind === 'loc') return '尸体被移动过。先确认第一现场，再确认谁在那里；这两件事是连着的。';
         if (k.confessor >= 0) return '两封自首信里只有一封是真的；抄信的人是在替真正动手的人顶罪。';
@@ -1501,38 +1717,33 @@ function deductionHint(issue: DeductIssue, level: number): string {
         const clue: Record<string, string> = {
           well: '粥里没有毒，毒在碗里——想想毒是怎么进到死者嘴里的。',
           moved: '拖痕从别处连到车库，人不是死在车库。',
-          two: '验尸报告和半截麻绳都指向勒死。',
+          two: '先看验尸报告写的死因和脖子上的印子，再对照本案破法。',
           seventh: '先看验尸报告里的死因，再对照“粮表与第七个名字”。',
           cabinet: '肺里没有烟：火烧起来的时候，人已经死了。',
         };
         return clue[id] ?? `再读一遍“本案破法：${CASE_METHODS[id] ?? ''}”，答案就在字面上。`;
       }
       case 'culprit': {
-        const innocents = [...new Set([k.confessor, k.acc, k.z].filter((x) => x >= 0 && x !== k.culprit))];
-        return innocents.length
-          ? `可以先排除${innocents.map((p) => `「${personName(c, p)}」`).join('、')}：他们不是真凶。真凶在剩下的名字里。`
-          : '那人一定在案发时去过第一现场；先看谁的说法被现场物证推翻了。';
+        return '先排除那些说法已经被现场物证推翻、或者案发时根本不在现场的人；真凶在剩下的名字里。';
       }
       case 'timeline':
         return issue.state === 'missing'
           ? `第一条是「${tl[0] ?? ''}」；不要从发现尸体开始。`
           : `第一条是「${tl[0] ?? ''}」，最后一条是「${tl[tl.length - 1] ?? ''}」。先把这两头放对。`;
       case 'evidence':
-        if (!keyEvGot) {
-          return `关键物证和“本案破法：${CASE_METHODS[id] ?? ''}”直接相关；${keyAction}才能拿到。物证不会凭空出现。`;
-        }
+        if (!keyEvGot) return '关键物证还没拿到。继续回卷宗查现场、问人；它不会凭空出现，我也不会替你说出没查到的答案。';
         return `它和“本案破法：${CASE_METHODS[id] ?? ''}”直接相关；其余几件都解释不了全案。`;
     }
   }
   switch (issue.key) {
     case 'time': return `死亡时刻是「${SLOTS[k.t]}」。`;
-    case 'scene': return `第一现场是「${LOCS[k.scene]}」。`;
+    case 'scene': return `发现地是「${LOCS[k.scene]}」。`;
     case 'special': return sp ? `案件特殊判断：${sp.kind === 'loc' ? LOCS[sp.answer] : personName(c, sp.answer)}。` : '';
     case 'method': return `作案方式：${mq?.options[mq.answer] ?? ''}。`;
     case 'culprit': return `真凶是「${personName(c, k.culprit)}」。`;
     case 'timeline': return `顺序是：${tl.map((x, i) => `${i + 1}. ${x}`).join(' → ')}。`;
     case 'evidence':
-      if (keyEv && !keyEvGot) return `关键物证是「${keyEv.name}」——你还没拿到；${keyAction}，再回来选它。`;
+      if (keyEv && !keyEvGot) return '关键物证还没拿到。回卷宗继续查；拿到后它才会出现在推演的物证选项里。';
       return keyEv ? `关键物证是「${keyEv.name}」——${keyEv.desc}` : '';
   }
   return '';
@@ -1554,37 +1765,54 @@ function deductionBody(): string {
   const tl = timelineFor(c);
   const tlOrder = deduction.timeline ?? [];
   const tlShuffled = rotate(tl.map((_, i) => i), c.id + 3);
-  const timelineHtml = `<h3>按发生顺序还原</h3><ol class="timeline-list">${tlOrder.map((i, pos) => `<li><span>${pos + 1}</span>${esc(tl[i] ?? '')}</li>`).join('')}${tlOrder.length < tl.length ? '<li class="timeline-empty"><span>?</span>继续点下一条</li>' : ''}</ol><div class="deduct-options timeline-options">${tlShuffled.filter((i) => !tlOrder.includes(i)).map((i) => `<button class="deduct-option" data-act="deduct-timeline" data-v="${i}">${esc(tl[i] ?? '')}</button>`).join('')}</div>${tlOrder.length ? '<button class="choice timeline-reset" data-act="deduct-timeline-reset"><b>重排</b>从头按一遍</button>' : ''}`;
+  const tlReady = !hintLocked(c, 'timeline');
+  const spReady = specialReady(c);
+  const timelineHtml = tlReady
+    ? `<h3>按发生顺序还原</h3><ol class="timeline-list">${tlOrder.map((i, pos) => `<li><span>${pos + 1}</span>${esc(tl[i] ?? '')}</li>`).join('')}${tlOrder.length < tl.length ? '<li class="timeline-empty"><span>?</span>继续点下一条</li>' : ''}</ol><div class="deduct-options timeline-options">${tlShuffled.filter((i) => !tlOrder.includes(i)).map((i) => `<button class="deduct-option" data-act="deduct-timeline" data-v="${i}">${esc(tl[i] ?? '')}</button>`).join('')}</div>${tlOrder.length ? '<button class="choice timeline-reset" data-act="deduct-timeline-reset"><b>重排</b>从头按一遍</button>' : ''}`
+    : `<div class="deduct-locked"><h3>事件顺序</h3><p>先后还排不出来。先回卷宗拿到关键物证和至少另一件线索、问过人；线索够了，事件顺序才会展开。</p></div>`;
   const methodHtml = mq ? `<h3>${esc(mq.question)}</h3><div class="deduct-options">${mq.options.map((o, i) => `<button class="deduct-option${deduction.method === i ? ' picked' : ''}" data-act="deduct-method" data-v="${i}">${esc(o)}</button>`).join('')}</div>` : '';
   const culpritOptions = rotate(Array.from({ length: 5 }, (_, p) => p), c.id + 2);
   const culpritHtml = `<h3>你认定谁是真凶？</h3><div class="deduct-options">${culpritOptions.map((p) => `<button class="deduct-option${deduction.culprit === p ? ' picked' : ''}" data-act="deduct-culprit" data-v="${p}">${esc(personName(c, p))}</button>`).join('')}</div>`;
   const evidenceHtml = `<h3>哪一件物证能支持你的判断？</h3><div class="deduct-options">${evGot.length ? rotate(evGot, c.id + 1).map((d) => `<button class="deduct-option${deduction.evidence === d.id ? ' picked' : ''}" data-act="deduct-evidence" data-id="${esc(d.id)}">${esc(d.name)}</button>`).join('') : '<span class="deduct-note">还没有物证。先盘查现场或问人。</span>'}</div>`;
-  const specialHtml = sp ? `<h3>${esc(sp.question)}</h3><div class="deduct-options">${sp.options.map((v) => `<button class="deduct-option${deduction.special === v ? ' picked' : ''}" data-act="deduct-special" data-v="${v}">${esc(sp.kind === 'loc' ? (LOCS[v] ?? '') : personName(c, v))}</button>`).join('')}</div>` : '';
+  const specialHtml = sp
+    ? spReady
+      ? `<h3>${esc(sp.question)}</h3><div class="deduct-options">${sp.options.map((v) => `<button class="deduct-option${deduction.special === v ? ' picked' : ''}" data-act="deduct-special" data-v="${v}">${esc(sp.kind === 'loc' ? (LOCS[v] ?? '') : personName(c, v))}</button>`).join('')}</div>`
+      : `<div class="deduct-locked"><h3>案件特殊判断</h3><p>案件里还有一层关系没有理清。先回卷宗补查现场或问人口供；线索够了，这一问才会出现。</p></div>`
+    : '';
   const issues = deductionIssues();
-  const firstIssue = issues[0];
-  const activeHint = firstIssue && deduction.hintTarget === firstIssue.key ? Math.min(3, deduction.hintLevel ?? 0) : 0;
-  const hintAtMax = activeHint >= 3;
+  const hintInfo = deductionHintTarget(c);
+  const firstIssue = hintInfo.issue;
+  const rawHint = firstIssue && deduction.hintTarget === firstIssue.key ? (deduction.hintLevel ?? 0) : 0;
+  const hintBlockedSeen = rawHint === -1 && hintInfo.locked;
+  const activeHint = Math.max(0, Math.min(3, rawHint));
+  const hintAtMax = activeHint >= 3 && !hintBlockedSeen;
   const hintButtonText = !firstIssue ? '' : hintAtMax
     ? `这一类提示已给到最明白；先改对「${firstIssue.label}」`
+    : hintInfo.locked ? '线索还不够：先回卷宗补齐（不花时间）'
     : activeHint === 0 ? '卡住了？看一条提示（不花时间）' : `再给一点提示（${activeHint + 1}/3）`;
   const hintDisabled = hintAtMax ? ' disabled' : '';
-  const hintHtml = issues.length
-    ? `<div class="deduct-hint-bar"><button class="choice deduct-hint-trigger" data-act="deduct-hint"${hintDisabled}><b>?</b>${esc(hintButtonText)}</button><span class="deduct-hint-meta">先指回卷宗 · 再排除 · 最后才直接核对；不花时间</span></div>${activeHint > 0 ? `<div class="deduct-hint" role="note"><p class="deduct-hint-title">提示 ${activeHint} / 3 · ${esc(firstIssue.label)}</p><p>${esc(deductionHint(firstIssue, activeHint))}</p></div>` : ''}`
-    : '<p class="deduct-ready-note">六项都对上了。按下面“定”，把推演写进判决书。</p>';
+  const hintHtml = issues.length && firstIssue
+    ? `<div class="deduct-hint-bar"><button class="choice deduct-hint-trigger" data-act="deduct-hint"${hintDisabled}><b>?</b>${esc(hintButtonText)}</button><span class="deduct-hint-meta">先指回卷宗 · 再排除 · 最后才直接核对；没查到的部分不会给答案；不花时间</span></div>${hintBlockedSeen ? `<div class="deduct-hint locked" role="note"><p class="deduct-hint-title">线索还不够 · ${esc(firstIssue.label)}</p><p>${esc(hintInfo.need)}</p></div>` : activeHint > 0 ? `<div class="deduct-hint" role="note"><p class="deduct-hint-title">提示 ${activeHint} / 3 · ${esc(firstIssue.label)}</p><p>${esc(deductionHint(firstIssue, activeHint))}</p></div>` : ''}`
+    : '';
+  const allSelected = deductionIncompleteText() === '';
+  const readyNote = allSelected
+    ? `<p class="deduct-ready-note">所有项目都已选定。敲定后即归档，不能修改；还原程度越高，判决后深究案件的时间越短。</p>`
+    : '';
   return `<div class="deduct-modal"><h2>先把案发定下来</h2>
-    <p class="deduct-lede">卷宗上的字是别人写的。你写判决之前，得先说出你自己认定的时刻和第一现场。</p>
+    <p class="deduct-lede">卷宗上的字是别人写的。写判决之前，先把你认定的时刻、发现地、经过和真凶定下来。推演只能敲定一次，敲定后这一案立刻归档，不能再改。</p>
     ${deductionError ? `<p class="deduct-error" role="alert">${esc(deductionError)}</p>` : ''}
     ${hintHtml}
+    ${readyNote}
     <h3>死亡时刻</h3>
     <div class="deduct-options">${times.map((t) => `<button class="deduct-option${deduction.time === t ? ' picked' : ''}" data-act="deduct-time" data-v="${t}">${esc(SLOTS[t] ?? '')}</button>`).join('')}</div>
-    <h3>第一现场</h3>
+    <h3>发现地</h3>
     <div class="deduct-options">${locs.map((l) => `<button class="deduct-option${deduction.scene === l ? ' picked' : ''}" data-act="deduct-scene" data-v="${l}">${esc(LOCS[l] ?? '')}</button>`).join('')}</div>
     ${specialHtml}
     ${methodHtml}
     ${culpritHtml}
     ${timelineHtml}
     ${evidenceHtml}
-    <div class="choices"><button class="choice" data-act="deduct-go"><b>定</b>按这个推演写判决书。</button>${issues.length ? `<button class="choice" data-act="deduct-hint"${hintDisabled}><b>?</b>${esc(hintButtonText)}</button>` : ''}<button class="choice" data-act="close"><b>退</b>先回卷宗。</button></div></div>`;
+    <div class="choices"><button class="choice" data-act="deduct-go"><b>定</b>敲定推演，写判决书。<small>敲定后不能修改；这一案随后归档</small></button>${issues.length ? `<button class="choice" data-act="deduct-hint"${hintDisabled}><b>?</b>${esc(hintButtonText)}</button>` : ''}<button class="choice" data-act="close"><b>退</b>先回卷宗。</button></div></div>`;
 }
 
 
@@ -1593,13 +1821,13 @@ function verdictBody(): string {
   const d = verdictDraft;
   if (!d.kind) {
     return `<div class="verdict-modal"><p class="eyebrow">判决</p><h2 class="verdict-title">怎么结这一案？</h2>
-      <div class="verdict-writing"><p>先定这一案怎么结。起诉要指人；存疑不指人；压下改记失踪。</p></div>
+      <div class="verdict-writing"><p>推演已经敲定，不能再改。现在只决定怎么结这一案；确认后立刻归档。</p><p>起诉要指人；存疑不指人；压下改记失踪。</p></div>
       <div class="verdict-options">
         <button class="choice" data-act="verdict-kind" data-kind="accuse"><b>诉</b>起诉一个人<small>进入下一步，选人，再确认</small></button>
         <button class="choice" data-act="verdict-kind" data-kind="suspend"><b>疑</b>存疑，不予起诉<small>写进卷宗，但不指认</small></button>
         <button class="choice" data-act="verdict-kind" data-kind="bury"><b>压</b>压下，改记失踪<small>把案子留在柜子里</small></button>
       </div>
-      <div class="verdict-actions"><button class="btn btn-paper" data-act="close">再想想</button></div></div>`;
+      <div class="verdict-actions"><button class="btn btn-paper" data-act="close">先合上判决书</button></div></div>`;
   }
   if (d.kind === 'accuse') {
     const target = d.target !== null ? personName(c, d.target) : '';
@@ -1618,6 +1846,59 @@ function achievementsBody(): string {
     const got = game.achievements.has(a.id) || record?.achievements?.includes(a.id);
     return `<div class="ach ${got?'got':''}"><span class="ach-mark">${got?'✓':'?'}</span><div><b>${esc(a.hidden && !got ? '隐藏' : a.title)}</b><p>${esc(a.hidden && !got ? '继续查。' : a.desc)}</p></div></div>`;
   }).join('')}</div>`;
+}
+
+/** Ending story: key names and reveal phrases are marked red; no separate side-story pages. */
+function storyHighlight(text: string, c: V2Case): string {
+  let out = esc(text);
+  const terms = new Set<string>();
+  for (const p of [c.picked.c.culprit, c.picked.c.acc, c.picked.c.confessor, c.picked.c.z]) {
+    if (p >= 0) terms.add(personName(c, p));
+  }
+  const victim = c.session.meta.victim.split(/[，,]/)[0];
+  if (victim) terms.add(victim);
+  for (const t of ['真凶', '凶手', '顶罪', '替罪', '遮掩', '最后一页', '第七个名字', '被送出了镇', '没有死', '乌头碱', '改了年龄', '顶替', '动了手']) terms.add(t);
+  const found: string[] = [];
+  for (const term of [...terms].sort((a, b) => b.length - a.length)) {
+    if (!term || !out.includes(term)) continue;
+    const token = `\u0000${found.length}\u0000`;
+    out = out.split(term).join(token);
+    found.push(term);
+  }
+  return out.replace(/\u0000(\d+)\u0000/g, (_, n) => `<strong class="story-red">${found[Number(n)]}</strong>`);
+}
+
+function endingStoryHtml(): string {
+  const days = game.cases.map((c, i) => {
+    const ep = c.epilogue;
+    const scriptId = CASE_SCRIPTS[c.id]?.id ?? '';
+    const recon = CASE_RECON[scriptId] ?? [];
+    const statusText = c.status === 'solved' ? caseVerdictText(c) : c.status === 'failed' ? '超时归档' : '未结';
+    const ruling = (ep?.ruling ?? []).map((x) => x.replace(/你/g, '法官'));
+    const aftermath = (ep?.aftermath ?? []).map((x) => x.replace(/你/g, '法官'));
+    const truth = ep?.truth ?? [];
+    const sides = c.cast.map((_, p) => {
+      const prof = person(c, p);
+      const arc = prof.arcs?.[c.id];
+      return arc ? `<p class="story-side"><b>${esc(prof.name)}</b>${storyHighlight(arc, c)}</p>` : '';
+    }).filter(Boolean).join('');
+    return `<article class="story-day">
+      <div class="story-day-head"><span class="story-day-no">第 ${i + 1} 天</span><h3>${esc(c.title)}</h3><em>${esc(statusText)}</em></div>
+      <div class="story-text">
+        ${ruling.map((x) => `<p class="story-court">${storyHighlight(x, c)}</p>`).join('')}
+        ${recon.map((x) => `<p>${storyHighlight(x, c)}</p>`).join('')}
+        ${truth.map((x) => `<p>${storyHighlight(x, c)}</p>`).join('')}
+        ${!ep ? '<p class="story-unfinished">这一案没有走到判决；卷宗里只留下了半页记录。</p>' : ''}
+        ${aftermath.map((x) => `<p class="story-wave">${storyHighlight(x, c)}</p>`).join('')}
+        ${sides ? `<p class="story-side-lead">卷宗之外，人也各自走到了这一天——</p>${sides}` : ''}
+      </div>
+    </article>`;
+  }).join('');
+  const label = game.isDemo ? '两天' : '六天';
+  return `<section class="ending-story" aria-label="完整剧情">
+    <div class="story-head"><p class="eyebrow">完整剧情</p><h2>${label} · 全部卷宗与人物支线</h2><p class="story-lede">案件原貌、当天真实去向、余波与人物支线，在此一并收束。关键人名与事实已标红。</p></div>
+    ${days}
+  </section>`;
 }
 
 function endingReviewHtml(): string {
@@ -1643,7 +1924,8 @@ function endingReviewHtml(): string {
     const tag = c.status === 'solved' ? (ok ? '判对' : '错判') : c.status === 'failed' ? '超时' : '未结';
     const tone = ok ? 'ok' : c.status === 'solved' ? 'bad' : 'none';
     const verdict = c.status === 'failed' ? '超时未结，按存疑归档' : c.verdict ? caseVerdictText(c) : '尚未判决';
-    const deduction = c.deductionCorrect === true ? '推演成立' : c.deductionCorrect === false ? '推演不成立' : '未写推演';
+    const ratioPct = c.deductionRatio !== undefined ? Math.round(c.deductionRatio * 100) : null;
+    const deduction = ratioPct !== null ? `推演还原 ${ratioPct}%` : c.deductionCorrect === true ? '推演成立' : c.deductionCorrect === false ? '推演不成立' : '未写推演';
     const hint = c.hintUses ? ` · 提示 ${c.hintUses} 次` : '';
     return `<div class="review-row ${done ? '' : 'unfinished'}">
       <span class="review-no">第 ${i + 1} 案</span>
@@ -1666,7 +1948,7 @@ function endingReviewHtml(): string {
       <div><b>${right}<span> / ${n}</span></b><small>判决站得住</small></div>
       <div><b>${deduced}<span> / ${n}</span></b><small>推演成立</small></div>
       <div><b>${solved.length}<span> / ${n}</span></b><small>已结案</small></div>
-      <div><b>${used}<span> 小时</span></b><small>已用时间</small></div>
+      <div><b>${esc(durationText(used))}</b><small>已用时间</small></div>
       <div><b>${hints}<span> 次</span></b><small>推演提示</small></div>
     </div>
     <div class="review-list">${rows}</div>
@@ -1689,11 +1971,12 @@ function renderEnding(): void {
   app.innerHTML = `<div class="grain"></div><main class="ending-page page-enter"><p class="eyebrow">一九七六 · 城关镇</p><h1>${game.isDemo ? '试玩结束' : '卷宗合上'}</h1><div class="ending-lines">${lines.map((l)=>`<p>${esc(l)}</p>`).join('')}</div>
     <div class="ending-stats"><span>完成 ${game.cases.filter(c=>c.status==='solved').length} / ${game.cases.length}</span><span>成就 ${game.achievements.size}</span></div>
     ${endingReviewHtml()}
+    ${endingStoryHtml()}
     <div class="menu-actions"><button class="btn btn-seal" data-act="menu">回到封面</button><button class="btn btn-paper" data-act="ng">${game.isDemo ? '再玩一次' : '二周目'}</button></div></main>`;
 }
 
 async function startNew(loop = 1): Promise<void> {
-  game = new V2Game(loop, GAME_DAYS, GAME_CASES);
+  game = new V2Game(loop, GAME_DAYS, GAME_CASES, QUERY.has('test'));
   reviewMode = false;
   postMode = false;
   postAsked = [];
@@ -1752,11 +2035,11 @@ function musicTrack(kind: 'case' | 'night' | 'menu'): void {
     music = new Audio(src);
     music.loop = true;
     music.volume = settings.volume;
-    if (musicOn) music.play().catch(()=>{});
+    if (musicOn && !appInBackground) music.play().catch(()=>{});
     return;
   }
   if (music.src.endsWith(src)) {
-    if (musicOn && music.paused) music.play().catch(()=>{});
+    if (musicOn && !appInBackground && music.paused) music.play().catch(()=>{});
     return;
   }
   const old = music;
@@ -1764,7 +2047,7 @@ function musicTrack(kind: 'case' | 'night' | 'menu'): void {
   next.loop = true;
   next.volume = 0;
   music = next;
-  if (!musicOn) return;
+  if (!musicOn || appInBackground) return;
   next.play().catch(()=>{});
   let t = 0;
   const timer = window.setInterval(() => {
@@ -1870,9 +2153,13 @@ document.addEventListener('keydown', (ev) => {
   if (screen !== 'case' || postMode || reviewMode || !game.current) return;
   if (key === 'd') { setDrawer(true); return; }
   if (key === 'v' && game.current.status === 'active') {
-    deductionError = '';
-    verdictDraft = { kind: null, target: null };
-    openModal({ kind: 'deduction' });
+    if (game.current.deductionCommitted) {
+      openModal({ kind: 'verdict' });
+    } else {
+      deductionError = '';
+      verdictDraft = { kind: null, target: null };
+      openModal({ kind: 'deduction' });
+    }
   }
 });
 
@@ -2105,6 +2392,10 @@ document.addEventListener('click', async (ev) => {
     return;
   }
   if (act === 'verdict') {
+    if (game.current?.deductionCommitted) {
+      openModal({ kind: 'verdict' });
+      return;
+    }
     deductionError = '';
     verdictDraft = { kind: null, target: null };
     openModal({ kind: 'deduction' });
@@ -2119,27 +2410,43 @@ document.addEventListener('click', async (ev) => {
   if (act === 'deduct-timeline-reset') { deduction.timeline = []; deductionError = ''; openModal({kind:'deduction'}); return; }
   if (act === 'deduct-culprit') { deductionError = ''; deduction.culprit = Number(el.dataset.v); openModal({kind:'deduction'}); return; }
   if (act === 'deduct-hint') {
-    const issues = deductionIssues();
-    const first = issues[0];
+    const c = game.current;
+    const info = deductionHintTarget(c);
+    const first = info.issue;
     if (!first) return;
-    const level = deduction.hintTarget === first.key ? Math.min(3, deduction.hintLevel ?? 0) : 0;
+    if (info.locked) {
+      deduction.hintTarget = first.key;
+      deduction.hintLevel = -1;
+      openModal({ kind: 'deduction' });
+      const lockedCard = document.querySelector<HTMLElement>('.modal-card');
+      if (lockedCard) lockedCard.scrollTop = 0;
+      return;
+    }
+    const level = deduction.hintTarget === first.key ? Math.max(0, Math.min(3, deduction.hintLevel ?? 0)) : 0;
     if (level >= 3) return;
     deduction.hintTarget = first.key;
     deduction.hintLevel = level + 1;
-    game.current.hintUses = (game.current.hintUses ?? 0) + 1;
+    c.hintUses = (c.hintUses ?? 0) + 1;
     openModal({ kind: 'deduction' });
     const card = document.querySelector<HTMLElement>('.modal-card');
     if (card) card.scrollTop = 0;
     return;
   }
   if (act === 'deduct-go') {
-    const err = deductionErrorText();
-    if (err) {
-      deductionError = err;
+    const c = game.current;
+    if (c.deductionCommitted) { openModal({ kind: 'verdict' }); return; }
+    const incomplete = deductionIncompleteText();
+    if (incomplete) {
+      deductionError = incomplete;
       openModal({kind:'deduction'});
       return;
     }
+    c.deductionCommitted = true;
+    const score = deductionScoreFor(c);
+    c.deductionRatio = score.ratio;
+    c.deductionCorrect = score.correct === score.total;
     deductionError = '';
+    verdictDraft = { kind: null, target: null };
     openModal({kind:'verdict'});
     return;
   }
@@ -2149,12 +2456,6 @@ document.addEventListener('click', async (ev) => {
   if (act === 'verdict-confirm') {
     const d = verdictDraft;
     if (!d.kind) return;
-    const deductionIssue = deductionErrorText() || (d.kind === 'accuse' && deduction.culprit !== null && deduction.culprit !== undefined && d.target !== deduction.culprit ? '推演不成立：起诉的名字和你在推演中认定的真凶对不上。' : '');
-    if (deductionIssue) {
-      deductionError = deductionIssue;
-      openModal({kind:'deduction'});
-      return;
-    }
     if (d.kind === 'accuse') {
       if (d.target === null) return;
       showArchive({ kind: 'accuse', target: d.target });
@@ -2209,6 +2510,10 @@ document.addEventListener('click', async (ev) => {
   if (act === 'settings-volume') { settings.volume = Number(el.dataset.v); saveSettings(); openModal({ kind: 'settings' }); return; }
   if (act === 'archive-index') {
     openModal({ kind: 'archive-index' });
+    return;
+  }
+  if (act === 'reopen-timed') {
+    openModal({ kind: 'confirm', action: 'reopen', id: Number(el.dataset.id) });
     return;
   }
   if (act === 'prior') {
@@ -2291,11 +2596,12 @@ document.addEventListener('click', async (ev) => {
     if (!answer) return;
     postAsked.push(askedKey);
     c.postInsight += 1;
-    const costs = POST_COSTS[prof.id] ?? { after: 1, before: 2, detail: 2, why: 2 };
+    const costKind: 'after' | 'before' | 'detail' | 'why' = kind === 'after' ? 'after' : kind === 'before' ? 'before' : kind === 'why' ? 'why' : 'detail';
+    const cost = postCostFor(c, prof, costKind);
     const prevDay = game.day;
     postTurns[key] = [...(postTurns[key] ?? []), { q, a: answer }];
     saveProgress();
-    game.spend(kind === 'after' ? costs.after : kind === 'before' ? costs.before : kind === 'why' ? costs.why : costs.detail);
+    game.spend(cost);
     if (maybeShowNextCase(prevDay)) return;
     saveProgress();
     if (game.over) { renderEnding(); return; }
@@ -2307,6 +2613,25 @@ document.addEventListener('click', async (ev) => {
     if (game.nextCase()) { reviewMode = false; postMode = false; postAsked = []; postTurns = {}; deduction = { time: null, scene: null }; deductionError = ''; bystanderWho = ''; advocateTurns = []; screen = 'case'; openIntro(game.activeId); }
     else if (game.over) { renderEnding(); }
     else { openModal({ kind: 'town' }); }
+    return;
+  }
+  if (act === 'archive-resume') {
+    const resumed = game.resumePaused();
+    if (!resumed) { renderArchive(); return; }
+    resetDeduction();
+    reviewMode = false;
+    postMode = false;
+    postAsked = [];
+    postTurns = {};
+    bystanderWho = '';
+    advocateTurns = [];
+    drawerOpen = false;
+    modal = null;
+    document.body.classList.remove('drawer-open');
+    screen = 'case';
+    if (game.over) { renderEnding(); return; }
+    if (game.pending.length) { openModal({ kind: 'event' }); return; }
+    casePage();
     return;
   }
   if (act === 'archive-wait') {
@@ -2332,6 +2657,26 @@ document.addEventListener('click', async (ev) => {
     const action = el.dataset.action;
     modal = null;
     if (action === 'submit') { game.finishTime(); renderEnding(); return; }
+    if (action === 'reopen') {
+      const c = game.cases[Number(el.dataset.id)];
+      if (!c || game.over) { renderEnding(); return; }
+      const res = game.reopenTimedOut(c);
+      if (!res.ok) { openModal({ kind: 'confirm', action: 'reopen', id: c.id }); return; }
+      resetDeduction();
+      reviewMode = false;
+      postMode = false;
+      postAsked = [];
+      postTurns = {};
+      bystanderWho = '';
+      advocateTurns = [];
+      drawerOpen = false;
+      document.body.classList.remove('drawer-open');
+      screen = 'case';
+      if (game.over) { renderEnding(); return; }
+      if (game.pending.length) { openModal({ kind: 'event' }); return; }
+      casePage();
+      return;
+    }
     performWait();
     return;
   }
@@ -2341,7 +2686,7 @@ document.addEventListener('click', async (ev) => {
 
 function checkDeadline(): boolean {
   const c = game.current;
-  if (game.over || !c || c.status !== 'active' || game.day <= c.startDay) return false;
+  if (game.over || !c || c.status !== 'active' || c.reopened || game.day <= c.startDay) return false;
   game.missCase(c);
   postMode = false;
   reviewMode = false;
@@ -2369,6 +2714,7 @@ function checkDeadline(): boolean {
 
 
 function maybeShowNextCase(prevDay: number): boolean {
+  if (game.pausedStack.length) return false;
   if (game.day <= prevDay || game.over) return false;
   if (!game.current || game.current.status !== 'solved') return false;
   const next = game.cases[game.activeId + 1];
@@ -2402,6 +2748,39 @@ if (window.v2Win) {
       else window.v2Win?.close();
     });
   });
+}
+if (window.v2OnBackground) {
+  window.v2OnBackground((hidden) => {
+    setAppBackground(hidden);
+    if (hidden) forceSaveProgress();
+    else if (musicOn && !music) musicTrack(screen === 'menu' ? 'menu' : game.day >= 4 ? 'night' : 'case');
+  });
+}
+if (testMode) {
+  window.__v2test = {
+    audioState() {
+      return { has: Boolean(music), paused: music ? music.paused : null, background: appInBackground, musicOn };
+    },
+    answers() {
+      const c = game.current;
+      if (!c) return null;
+      return {
+        id: c.id,
+        time: c.picked.c.t,
+        scene: c.picked.c.scene,
+        special: specialFor(c)?.answer ?? null,
+        method: methodQuiz(c)?.answer ?? null,
+        culprit: c.picked.c.culprit,
+        timeline: timelineFor(c).map((_, i) => i),
+        evidence: evidenceDefs(c).find((d) => d.key)?.id ?? null,
+        specialReady: specialReady(c),
+        asked: askedCount(c),
+        evidenceCount: c.evidence.length,
+        reopened: c.reopened === true,
+        hintUses: c.hintUses ?? 0,
+      };
+    },
+  };
 }
 
 initGlossaryTip();

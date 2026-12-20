@@ -1,4 +1,4 @@
-﻿appId: com.testimony.game
+appId: com.testimony.game
 productName: 证词
 copyright: Copyright © 2026
 directories:
@@ -9,6 +9,9 @@ files:
   - electron/**
   - package.json
 asar: true
+extraResources:
+  - from: THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
 compression: normal
 win:
   target:
