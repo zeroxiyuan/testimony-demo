@@ -1641,8 +1641,8 @@ function hintLocked(c: V2Case, key: DeductKey): boolean {
 function hintNeedText(c: V2Case, key: DeductKey): string {
   if (key === 'special') {
     const sp = specialFor(c);
-    if (sp?.kind === 'loc') return '你还没查到尸体被移动过的痕迹。先回卷宗盘查与现场有关的物证；查到之后，这一问才会出现。';
-    return `口供还不够。先回卷宗多问几个人（已问 ${askedCount(c)} / 5），再判断谁在替谁遮掩；问够三人后这一问才会出现。`;
+    if (sp?.kind === 'loc') return '你还没查到能判断第一现场的证据。先回卷宗看现场、盘查并拿到现场物证；查到之后，这一问才会出现。';
+    return `口供还不够。先回卷宗多问几个人（已问 ${askedCount(c)} / 5）；问够三人后，这一问才会出现。`;
   }
   if (key === 'culprit') return `你还没拿到关键物证，或口供问得不够（已问 ${askedCount(c)} / 5，物证 ${c.evidence.length} 件）。先把现场物证和至少三人的说法对上，再来指认真凶。`;
   if (key === 'timeline') return `手里的线索还排不出先后（物证 ${c.evidence.length} 件，已问 ${askedCount(c)} / 5）。先回卷宗拿到关键物证和至少另一件线索、问过人，事件顺序才会展开。`;
@@ -1707,7 +1707,7 @@ function deductionHint(issue: DeductIssue, level: number): string {
       case 'time':
         return `时间选项里只有一个能和验尸报告对上${wrongTimes.length ? `；「${wrongTimes[0]}」是拿来凑数的` : ''}。别按发现尸体的时间选。`;
       case 'scene':
-        return `发现地是卷宗上写明的发现尸体之处：「${LOCS[k.scene]}」。${k.M >= 0 ? '如果尸体被移动过，“第一现场”会在下面的特殊判断里单独问；那是另一项。' : '这一案没有搬尸的迹象，发现地也就是案发地。'}`;
+        return `发现地是卷宗上写明的发现尸体之处：「${LOCS[k.scene]}」。它只看卷宗开头“发现地”一栏，不要用推测的地方替换它。`;
       case 'special':
         if (sp?.kind === 'loc') return '尸体被移动过。先确认第一现场，再确认谁在那里；这两件事是连着的。';
         if (k.confessor >= 0) return '两封自首信里只有一封是真的；抄信的人是在替真正动手的人顶罪。';
