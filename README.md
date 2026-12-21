@@ -2,7 +2,7 @@
 
 > 一九七六年，城关镇。你只有两天，两本案卷，二十个小时。
 
-《证词》是一款时间驱动的法庭推理游戏：问人、盘查、取证、按事件时间线还原案发，再写下判决。这是**前两天、前两案**的试玩版；Windows 与 Android 两个版本由 **GitHub Actions 自动构建并发布到 Releases**。当前 Release 为 **[demo-v1.4](https://github.com/zeroxiyuan/testimony-demo/releases/latest)**，在 12 项整改基础上完成第二轮 UI/文本/玩法一致性修正。
+《证词》是一款时间驱动的法庭推理游戏：问人、盘查、取证、按事件时间线还原案发，再写下判决。这是**前两天、前两案**的试玩版；Windows 与 Android 两个版本由 **GitHub Actions 自动构建并发布到 Releases**。当前 Release 为 **[demo-v1.5](https://github.com/zeroxiyuan/testimony-demo/releases/latest)**，在第二轮内容/系统整改的基础上完成第三轮七张主视觉插图重做。
 
 [![Build demo release](https://github.com/zeroxiyuan/testimony-demo/actions/workflows/build-demo.yml/badge.svg)](https://github.com/zeroxiyuan/testimony-demo/actions/workflows/build-demo.yml)
 
@@ -24,6 +24,17 @@
 - 共 **20 个游戏小时**；第 2 天 18:00 或点“结束试玩”后进入试玩结局。
 - 保留完整玩法：调查抽屉、问人、盘查、现场物证、事件时间线、定案推演、三级提示、一次性敲定与判决、超时重开、判决后回看与人物对话、手动存档、设置、成就、人物支线、结案复盘与完整剧情。
 - 第 3–6 天与后四案不在试玩范围内；完整版源码在 `source/` 中，可构建六天六案完整版。
+
+## 插图优化（demo-v1.5）
+
+- **井台**：清晨六点蓝灰曙光；双坡瓦顶井架、辘轳摇柄、井沿药碗与“安神”药包、石阶青苔、水洼倒影与涟漪、低雾萤火、篱笆晾衣绳、长凳竹篮；远屋、树线、晨烟；去掉黑剪影。
+- **被搬动的人**：半开木板滑门与暖光门缝、“城关供销社 · 车库”木牌、吊灯、货架、梯子、油壶水桶铁桶、拖痕与湿脚印、细雨和带倒影的浅水洼。
+- **两个人**：两把椅子、两只茶、两套纸笔；墙面“明察秋毫”、奖状、11:05 挂钟；案卷台账、钢笔、墨水瓶、放大镜、卷宗箱；粗绞索打结带投影。
+- **第七个名字**：有肩有颈的麻布粮袋码上木托盘，塌袋麦粒铁勺散落；“城关粮站 · 一号仓”木牌、“颗粒归仓”红横幅、值班通知、高窗冷光、粮账算盘样粮罐、板凳帽子靴子；去掉黑剪影。
+- **柜子第三层**：铁火盆炭块与卷曲燃纸、烟与火星；烧焦纸、档案盒、断锁、木桶；清正廉明书法、奖状、6:05 挂钟与晨窗。
+- **最后一页**：清晨教师客厅——晨窗暖光、亮灯、课本与地球仪、优秀教师奖状、全家福、孩子的“妈妈和我”“好好学习 天天向上”、作业本红笔苹果、热茶暖壶、缝纫篮毛线与旧书包。
+- **封面**：补足月色、暖窗、晾衣绳、长凳竹篮与更深的院子；菜单封面区域加高、提亮并调整裁切，让井灯与院落在标题后可见。
+- 七个 1600×600 画面仍由本地 Three.js 场景渲染 + 本地后处理产出；新增 `tools/3d/art-props.js` 负责程序化纸张、书法、奖状、横幅、地毯、雾/草/水洼、算盘、作业本等叙事道具。Android `1.5-demo` / versionCode 6。
 
 ## 第二轮整改（demo-v1.4）
 
@@ -83,8 +94,8 @@
 
 触发方式：
 
-1. **推送 `demo-v*` 标签**（如 `demo-v1.4`）
-2. 在 Actions 页面手动运行 **Build demo release**，填写 `tag`（默认 `demo-v1.4`）
+1. **推送 `demo-v*` 标签**（如 `demo-v1.5`）
+2. 在 Actions 页面手动运行 **Build demo release**，填写 `tag`（默认 `demo-v1.5`）
 
 流程：
 
@@ -123,7 +134,7 @@ Windows 本地也可用旧的 `android-demo/build-android.ps1`（JDK 8 + JDK 17+
 ## 试玩版规格
 
 - **Windows**：Electron 33 portable；启动参数内置 `demo=1`；存档写 exe 同目录 `证词试玩记录.json`
-- **Android**：包名 `com.testimony.demo`，版本 `1.4-demo` / versionCode 5，minSdk 24，targetSdk 35，竖屏；原生单 Activity + WebView；`shouldInterceptRequest` 映射 `https://app.local` 到 assets；localStorage 存档；音频 Range 206
+- **Android**：包名 `com.testimony.demo`，版本 `1.5-demo` / versionCode 6，minSdk 24，targetSdk 35，竖屏；原生单 Activity + WebView；`shouldInterceptRequest` 映射 `https://app.local` 到 assets；localStorage 存档；音频 Range 206
 - **范围**：`?demo=1` → 2 天、2 案、20 小时；第 2 案限时第 2 天 18:00；结局「试玩结束」；归档 2 张卡；结局复盘 2 行
 - **画面**：Three.js + Poly Haven CC0 模型 / HDRI / PBR 贴图，2K 贴图、2× 超采样渲染为 1600×600
 

@@ -16,7 +16,7 @@ const server = http.createServer((req, res) => {
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const port = server.address().port;
 const browser = await chromium.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true, args: ['--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] });
-const scenes = process.argv.slice(2).length ? process.argv.slice(2) : ['well', 'moved', 'two', 'seventh', 'cabinet', 'menu'];
+const scenes = process.argv.slice(2).length ? process.argv.slice(2) : ['well', 'moved', 'two', 'seventh', 'cabinet', 'lastpage', 'menu'];
 for (const scene of scenes) {
   const page = await browser.newPage({ viewport: { width: 1600, height: 600 } });
   page.on('console', m => { if (m.type() === 'error') console.log(`[${scene}] console:`, m.text()); });
