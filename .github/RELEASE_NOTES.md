@@ -1,8 +1,17 @@
-# 证词 · 试玩版 demo-v1.5（前两天）
+# 证词 · 试玩版 demo-v1.6（前两天）
 
 > 一九七六年，城关镇。你只有两天，两本案卷，二十个小时。
 
-这是《证词》的 **两天两案试玩版**。`demo-v1.5` 在 `demo-v1.4` 的内容/系统整改基础上，重做了七张主视觉插图：每个场景都用更明确的时代道具、时间光色与人物痕迹来讲故事，不再依赖空房间和黑色剪影。
+这是《证词》的 **两天两案试玩版**。`demo-v1.6` 重点修复 Android APK 打开黑屏/有时打不开，并补上旧 WebView 与启动失败时的可读提示。
+
+## demo-v1.6 Android 黑屏修复
+
+- **确认根因**：Windows 上用 `aapt2 -A assets` 打包时，嵌套资源名写成反斜杠（`assets/www\app.js`）。Android `AssetManager` 把 `www\app.js` 当根目录单文件，`getAssets().list("www")` 为空，`open("www/index.html")` 抛 `FileNotFoundException`，本地 `https://app.local` 只能 404 → WebView 黑屏。Android 9 / WebView 66 模拟器复现；修复前 `assets www=[]`、日志 `asset missing: www/index.html`。
+- **资源路径修复**：改用 JDK `jar uf0` 把 `assets/` 加入 APK（各平台都写 `/`）；构建末尾自动 `jar tf` 断言所有 `assets/` 条目无反斜杠，且必须包含 index/app.js/style.css/图片/音频，否则构建失败。Linux CI 与 Windows 本地构建现在走同一路径。
+- **旧 WebView 兼容**：JS 构建目标从 `chrome120` 降到 `chrome51`，展开 `?.` / `??` / async/await；`index.html` 补 `padStart`、`Object.entries`、`toggleAttribute`。原包在 WebView 66 上即使资源修好也会因可选链语法失败。
+- **启动不再黑屏**：网页端 ES5 启动守卫（脚本失败/异常/超时 → “启动遇到问题”+错误摘要+重新加载，正常启动自动消失）；原生启动/错误遮罩；`onReceivedError` / `onReceivedHttpError` / SSL / 超时展示可读错误与“重新加载”；`onRenderProcessGone` 重建 WebView；WebView 缺失/被禁用显示“系统 WebView 初始化失败”；`LOAD_NO_CACHE` + 响应 `Cache-Control: no-store` 防旧缓存；`android:largeHeap="true"`。
+- **实测（Android 9 模拟器，WebView 66.0.3359.158）**：修复前黑屏；修复后封面、序章、第一案卷宗、调查抽屉、问话均正常；音频取得 AudioFocus；禁用 WebView 时显示可读错误页而非闪退。
+- **版本**：Android `1.6-demo` / versionCode 7。
 
 ## demo-v1.5 插图优化
 

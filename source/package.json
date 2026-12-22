@@ -26,6 +26,7 @@
     "smoke:bugfix": "node tools/smoke-bugfix.mjs",
     "smoke:electron": "node tools/smoke-electron.mjs",
     "smoke:round3": "node tools/smoke-round3.mjs",
+    "android:build": "node tools/build-android-demo.mjs",
     "audit:ui": "node tools/audit-ui.mjs",
     "audit:archive": "node tools/audit-archive.mjs",
     "audit:ending": "node tools/audit-ending.mjs",

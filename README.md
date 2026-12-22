@@ -2,7 +2,7 @@
 
 > 一九七六年，城关镇。你只有两天，两本案卷，二十个小时。
 
-《证词》是一款时间驱动的法庭推理游戏：问人、盘查、取证、按事件时间线还原案发，再写下判决。这是**前两天、前两案**的试玩版；Windows 与 Android 两个版本由 **GitHub Actions 自动构建并发布到 Releases**。当前 Release 为 **[demo-v1.5](https://github.com/zeroxiyuan/testimony-demo/releases/latest)**，在第二轮内容/系统整改的基础上完成第三轮七张主视觉插图重做。
+《证词》是一款时间驱动的法庭推理游戏：问人、盘查、取证、按事件时间线还原案发，再写下判决。这是**前两天、前两案**的试玩版；Windows 与 Android 两个版本由 **GitHub Actions 自动构建并发布到 Releases**。当前 Release 为 **[demo-v1.6](https://github.com/zeroxiyuan/testimony-demo/releases/latest)**，在插图重做基础上完成 Android APK 黑屏修复与旧 WebView/启动失败兼容加固。
 
 [![Build demo release](https://github.com/zeroxiyuan/testimony-demo/actions/workflows/build-demo.yml/badge.svg)](https://github.com/zeroxiyuan/testimony-demo/actions/workflows/build-demo.yml)
 
@@ -24,6 +24,15 @@
 - 共 **20 个游戏小时**；第 2 天 18:00 或点“结束试玩”后进入试玩结局。
 - 保留完整玩法：调查抽屉、问人、盘查、现场物证、事件时间线、定案推演、三级提示、一次性敲定与判决、超时重开、判决后回看与人物对话、手动存档、设置、成就、人物支线、结案复盘与完整剧情。
 - 第 3–6 天与后四案不在试玩范围内；完整版源码在 `source/` 中，可构建六天六案完整版。
+
+## Android 黑屏修复（demo-v1.6）
+
+- **根因**：Windows 上 `aapt2 -A assets` 写入反斜杠资源名（`assets/www\app.js`）；Android `AssetManager` 的 `list("www")` 为空，`open("www/index.html")` 失败，本地 `https://app.local` 404 → 黑屏。Android 9 / WebView 66 模拟器复现（`assets www=[]`、`asset missing: www/index.html`）。
+- **打包修复**：`aapt2 link` 不再带 `-A assets`；改用 JDK `jar uf0` 把 `assets/` 加入 APK（各平台正斜杠）。构建末尾用 `jar tf` 断言 `assets/` 条目无反斜杠且必需文件齐全；Windows 本地与 Linux CI 共用同一路径，回归即构建失败。
+- **旧 WebView 兼容**：JS 目标 `chrome120` → `chrome51`（展开 `?.`、`??`、async/await）；ES5 补齐 `padStart` / `Object.entries` / `toggleAttribute`。WebView 66 实测可运行。
+- **启动兜底**：ES5 网页启动守卫（异常/超时 → 可读错误页 + 错误摘要 + 重新加载，正常启动自动消失）；原生启动/错误遮罩与重试；`onReceivedError` / HTTP / SSL / 超时；`onRenderProcessGone` 重建 WebView；WebView 缺失/禁用时提示更新 Android System WebView/Chrome；禁用旧缓存；`largeHeap`。
+- **实测**：Android 9 模拟器（WebView 66.0.3359.158）原包稳定黑屏；修复后封面、序章、第一案、调查抽屉、问话正常；音频取得 AudioFocus；禁用 WebView 显示错误页而非崩溃。截图在 `source/docs/screenshots/android-*.png`。
+- 版本：Android `1.6-demo` / versionCode 7。
 
 ## 插图优化（demo-v1.5）
 
@@ -94,8 +103,8 @@
 
 触发方式：
 
-1. **推送 `demo-v*` 标签**（如 `demo-v1.5`）
-2. 在 Actions 页面手动运行 **Build demo release**，填写 `tag`（默认 `demo-v1.5`）
+1. **推送 `demo-v*` 标签**（如 `demo-v1.6`）
+2. 在 Actions 页面手动运行 **Build demo release**，填写 `tag`（默认 `demo-v1.6`）
 
 流程：
 
@@ -134,7 +143,7 @@ Windows 本地也可用旧的 `android-demo/build-android.ps1`（JDK 8 + JDK 17+
 ## 试玩版规格
 
 - **Windows**：Electron 33 portable；启动参数内置 `demo=1`；存档写 exe 同目录 `证词试玩记录.json`
-- **Android**：包名 `com.testimony.demo`，版本 `1.5-demo` / versionCode 6，minSdk 24，targetSdk 35，竖屏；原生单 Activity + WebView；`shouldInterceptRequest` 映射 `https://app.local` 到 assets；localStorage 存档；音频 Range 206
+- **Android**：包名 `com.testimony.demo`，版本 `1.6-demo` / versionCode 7，minSdk 24，targetSdk 35，竖屏；原生单 Activity + WebView；`shouldInterceptRequest` 映射 `https://app.local` 到 assets；资源由 `jar uf0` 以正斜杠加入并自动校验；启动/错误遮罩、渲染进程重建、禁用缓存；localStorage 存档；音频 Range 206
 - **范围**：`?demo=1` → 2 天、2 案、20 小时；第 2 案限时第 2 天 18:00；结局「试玩结束」；归档 2 张卡；结局复盘 2 行
 - **画面**：Three.js + Poly Haven CC0 模型 / HDRI / PBR 贴图，2K 贴图、2× 超采样渲染为 1600×600
 

@@ -17,6 +17,81 @@
       </div>
     </div>
     <div id="app"></div>
+    <script>
+      /* ES5 bootstrap guard + tiny polyfills for older Android System WebView.
+         If app.js cannot parse or boot, show a readable retry screen instead of a black page. */
+      (function () {
+        window.__v2Booted = false;
+        window.__v2LastError = '';
+        if (!String.prototype.padStart) {
+          String.prototype.padStart = function (len, pad) {
+            var s = String(this); pad = pad === undefined ? ' ' : String(pad); len = Number(len) || 0;
+            while (s.length < len) s = pad + s;
+            return s;
+          };
+        }
+        if (!Object.entries) {
+          Object.entries = function (obj) {
+            var out = [], k; for (k in obj) if (Object.prototype.hasOwnProperty.call(obj, k)) out.push([k, obj[k]]); return out;
+          };
+        }
+        if (!Element.prototype.toggleAttribute) {
+          Element.prototype.toggleAttribute = function (name, force) {
+            var on = force === undefined ? !this.hasAttribute(name) : !!force;
+            if (on) this.setAttribute(name, ''); else this.removeAttribute(name);
+            return on;
+          };
+        }
+        var errBox = null, errMsg = null, watchdog = null;
+        function showBootError(msg) {
+          window.__v2LastError = String(msg || '未知错误');
+          if (window.__v2Booted) return;
+          if (!errBox) {
+            if (!document.body) return;
+            errBox = document.createElement('div');
+            errBox.id = 'boot-error';
+            errBox.setAttribute('role', 'alert');
+            errBox.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483647;background:#15100c;color:#eadfc9;display:-webkit-box;display:flex;-webkit-box-orient:vertical;flex-direction:column;-webkit-box-pack:center;justify-content:center;-webkit-box-align:center;align-items:center;padding:28px 22px;text-align:center;font-family:"KaiTi","STKaiti","SimSun",serif;';
+            var seal = document.createElement('div');
+            seal.textContent = '卷'; seal.style.cssText = 'width:64px;height:64px;line-height:64px;border:2px solid #a3332a;border-radius:50%;color:#c0493c;font-size:32px;margin-bottom:16px;';
+            var h = document.createElement('div'); h.textContent = '证词 · 启动遇到问题'; h.style.cssText = 'font-size:22px;letter-spacing:.08em;margin-bottom:10px;color:#f1e6d2;';
+            errMsg = document.createElement('div'); errMsg.style.cssText = 'max-width:560px;font-family:system-ui,sans-serif;font-size:13px;line-height:1.8;color:#b8aa95;margin-bottom:18px;white-space:pre-wrap;word-break:break-word;';
+            var tip = document.createElement('div'); tip.textContent = '可先更新「Android System WebView」或 Chrome 后重试；若仍失败，请把下方错误信息反馈给开发者。'; tip.style.cssText = 'max-width:520px;font-family:system-ui,sans-serif;font-size:12px;line-height:1.8;color:#8e8270;margin-bottom:18px;';
+            var btn = document.createElement('button'); btn.type = 'button'; btn.textContent = '重新加载'; btn.style.cssText = 'min-width:170px;min-height:46px;border:1px solid #b39258;border-radius:3px;background:#a3332a;color:#f6edda;font-size:16px;letter-spacing:.12em;font-family:inherit;';
+            btn.onclick = function () { try { window.location.reload(); } catch (e) { window.location.href = window.location.href; } };
+            var detail = document.createElement('div'); detail.id = 'boot-error-detail'; detail.style.cssText = 'max-width:600px;margin-top:16px;font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.6;color:#756a5c;word-break:break-word;';
+            errBox.appendChild(seal); errBox.appendChild(h); errBox.appendChild(errMsg); errBox.appendChild(tip); errBox.appendChild(btn); errBox.appendChild(detail);
+            document.body.appendChild(errBox);
+          }
+          errMsg.textContent = '页面没有正常载入。';
+          var d = document.getElementById('boot-error-detail');
+          if (d) d.textContent = window.__v2LastError.slice(0, 420);
+        }
+        window.__v2ShowBootError = showBootError;
+        window.addEventListener('error', function (ev) {
+          if (window.__v2Booted) return;
+          var t = ev && ev.target;
+          if (t && t !== window && t.tagName && t.tagName !== 'SCRIPT' && t.tagName !== 'LINK') return;
+          var message = ev && (ev.message || (t && t.tagName === 'SCRIPT' ? '脚本文件加载失败' : ''));
+          if (message) { window.__v2LastError = String(message); showBootError(message); }
+        }, true);
+        window.addEventListener('unhandledrejection', function (ev) {
+          if (window.__v2Booted) return;
+          var r = ev && ev.reason;
+          showBootError(r && (r.stack || r.message) || r || '页面脚本异常');
+        });
+        watchdog = window.setInterval(function () {
+          if (window.__v2Booted) {
+            window.clearInterval(watchdog);
+            if (errBox && errBox.parentNode) errBox.parentNode.removeChild(errBox);
+            errBox = null;
+          }
+        }, 300);
+        window.setTimeout(function () {
+          if (!window.__v2Booted && !errBox) showBootError('启动超时（12 秒内页面没有完成渲染）。设备可能内存不足，或系统 WebView 版本过旧。');
+        }, 12000);
+      })();
+    </script>
     <script src="./app.js"></script>
   </body>
 </html>

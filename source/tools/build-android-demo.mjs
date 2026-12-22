@@ -63,7 +63,14 @@ rm(build);
 fs.mkdirSync(path.join(build, 'classes'), { recursive: true });
 fs.mkdirSync(path.join(build, 'dex'), { recursive: true });
 run(tool('aapt2'), ['compile', '--dir', 'res', '-o', path.join('build', 'res.zip')]);
-run(tool('aapt2'), ['link', '-o', path.join('build', 'base.apk'), '-I', androidJar, '--manifest', 'AndroidManifest.xml', '-R', path.join('build', 'res.zip'), '--auto-add-overlay', '--min-sdk-version', '24', '--target-sdk-version', '35', '-A', 'assets']);
+// Do NOT pass `-A assets` here. aapt2 on Windows writes nested asset entry names with
+// backslashes (assets/www\app.js); Android's AssetManager then lists them as flat names
+// at the root and getAssets().open("www/index.html") throws FileNotFoundException,
+// producing a black WebView. Add the asset tree with the JDK jar tool instead: Java's
+// ZipOutputStream always writes forward-slash entry names, on every build platform.
+run(tool('aapt2'), ['link', '-o', path.join('build', 'base.apk'), '-I', androidJar, '--manifest', 'AndroidManifest.xml', '-R', path.join('build', 'res.zip'), '--auto-add-overlay', '--min-sdk-version', '24', '--target-sdk-version', '35']);
+run(jbin('jar'), ['uf0', path.join('build', 'base.apk'), '-C', app, 'assets']);
+console.log('== assets added with forward-slash paths ==');
 
 console.log('== javac ==');
 run(jbin('javac'), ['-nowarn', '-source', '8', '-target', '8', '-encoding', 'UTF-8', '-cp', androidJar, '-d', path.join('build', 'classes'), path.join('src', 'com', 'testimony', 'demo', 'MainActivity.java')]);
@@ -91,5 +98,15 @@ run(tool('apksigner'), ['verify', '--verbose', signed]);
 
 const sha = crypto.createHash('sha256').update(fs.readFileSync(signed)).digest('hex').toUpperCase();
 const stat = fs.statSync(signed);
+// Regression guard for the Windows aapt2 asset-path bug: every bundled asset must be
+// reachable through normal forward-slash paths (assets/www/index.html, assets/www/app.js...).
+const listing = execFileSync(jbin('jar'), ['tf', signed], { encoding: 'utf8' });
+const assetLines = listing.split(/\r?\n/).filter((l) => l.startsWith('assets/'));
+const badAssets = assetLines.filter((l) => l.includes('\\'));
+if (badAssets.length) throw new Error('APK has backslash asset paths (Android AssetManager will not find them): ' + badAssets.slice(0, 4).join(', '));
+for (const required of ['assets/www/index.html', 'assets/www/app.js', 'assets/www/style.css', 'assets/www/assets/art3d/case-well.png', 'assets/www/assets/music-menu.mp3']) {
+  if (!assetLines.includes(required)) throw new Error('APK is missing required asset: ' + required);
+}
+console.log('APK asset paths verified: ' + assetLines.length + ' forward-slash entries');
 console.log(JSON.stringify({ apk: signed, bytes: stat.size, sha256: sha, sdk, javaHome }, null, 2));
 console.log('OK');

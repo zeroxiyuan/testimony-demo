@@ -21,6 +21,9 @@ declare global {
     __v2SaveNow?: () => void;
     __v2AppBackground?: (hidden: boolean) => void;
     __v2HandleBack?: () => boolean;
+    __v2Booted?: boolean;
+    __v2LastError?: string;
+    __v2ShowBootError?: (message: string) => void;
     __v2test?: {
       answers(): unknown; audioState(): unknown; placements(): unknown;
       allPlacements(): unknown; caseInfo(): unknown; achievementState(): unknown;
@@ -2203,6 +2206,7 @@ async function boot(): Promise<void> {
     img.src = `assets/art3d/${f}`;
   }
   menu();
+  window.__v2Booted = true;
 }
 
 document.addEventListener('keydown', (ev) => {
@@ -2903,4 +2907,8 @@ if (testMode) {
 }
 
 initGlossaryTip();
-boot();
+boot().then(() => { window.__v2Booted = true; }).catch((err) => {
+  const message = String(err && (err as Error).stack || err);
+  window.__v2LastError = message;
+  if (window.__v2ShowBootError) window.__v2ShowBootError(message);
+});

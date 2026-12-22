@@ -1,7 +1,26 @@
-# 《证词》Testimony — v2.0.3 城关镇六日
+# 《证词》Testimony — v2.0.4 城关镇六日
 
 > 你是 1970 年代某小城法院的调查法官。每一桩案子都有人死了，
 > 而真相一旦说出口，就会毁掉某个本不该被毁的人。
+
+## v2.0.4 Android APK 黑屏修复（`demo-v1.6`）
+
+### 根因（已复现并定位）
+
+在 Windows 上构建 Android APK 时，`aapt2 link -A assets` 会把嵌套资源写成**反斜杠路径**（如 `assets/www\app.js`、`www\assets\art3d\...`；ZIP 中央目录原始字节可见反斜杠）。Android 的 `AssetManager` 因此把 `www\app.js` 当成根目录下的单个文件名，`getAssets().list("www")` 返回空数组，`getAssets().open("www/index.html")` 抛 `FileNotFoundException`；`shouldInterceptRequest` 只能返回 404，WebView 的 `https://app.local/index.html` 成了空白 → **黑屏**。这与手机型号无关，取决于“在哪种系统上构建/安装的 APK”（本地 Windows 版会中招；Linux CI 用正斜杠，通常不会）。此前用 Windows 本地构建的 Android 包都可能存在此问题。
+
+### 修复
+
+- **资源路径**：`tools/build-android-demo.mjs` 不再用 `aapt2 -A assets` 打资源；改为 `aapt2 link` 后由 JDK `jar uf0 base.apk -C <app> assets` 加入 `assets/`（Java `ZipOutputStream` 在各平台都写 `/`）。构建末尾新增断言：用 `jar tf` 检查所有 `assets/` 条目不得含 `\`，且必须含 `assets/www/index.html` / `app.js` / `style.css` / 图片 / 音频；不满足直接构建失败。
+- **旧 WebView 兼容**：`tools/build-v2.mjs` 的 JS 目标从 `chrome120` 降到 `chrome51`（展开可选链 `?.`、空值合并 `??`、async/await 等）；`src/v2/index.html` 用 ES5 补 `padStart`、`Object.entries`、`toggleAttribute`。原 `dist-v2/app.js` 含 79 处 `?.`、203 处 `??`，Android 9 自带 WebView 66 无法解析；现在在 WebView 66 上也能跑。
+- **启动不再黑屏**：
+  - `index.html` 头部加 ES5 启动守卫：捕获脚本加载/解析/运行错误与未处理 Promise；12 秒内 `window.__v2Booted` 未置真则显示“证词 · 启动遇到问题”页面、错误摘要与“重新加载”按钮（正常启动后自动消失）。
+  - `MainActivity` 加原生启动/错误遮罩：启动时显示“正在展开卷宗…”；`onReceivedError` / `onReceivedHttpError` / 主文档 SSL 错误 / JS 未 boot / 超时都会显示可读错误和“重新加载”按钮，不再只有黑屏。
+  - `onRenderProcessGone`（WebView 渲染进程被杀）时重建 WebView 并重载；WebView 缺失/被禁用（`new WebView` 抛 `MissingWebViewPackageException`）时显示“系统 WebView 初始化失败，请更新/启用 Android System WebView 或 Chrome”，不再闪退。
+  - `setCacheMode(LOAD_NO_CACHE)` + 每个响应 `Cache-Control: no-store`，避免升级后缓存旧 `app.js`/旧页面造成随机黑屏或版本错配；`android:largeHeap="true"` 降低低内存设备启动失败概率。
+- **实测**：Android 9 模拟器（`system-images;android-28;default;x86_64`，WebView **66.0.3359.158**）上，原 APK 稳定黑屏；修复后正常显示封面、序章、第一案卷宗、调查抽屉与问话；`getAssets().list("www")` 从 `[]` 变为 `[app.js, assets, index.html, style.css]`；禁用 WebView 的极端情况显示可读错误页而非崩溃。截图见 `docs/screenshots/android-before-black.png`、`android-after-menu.png`、`android-after-case.png`、`android-no-webview.png`。
+- **版本**：完整版 `v2.0.4`；试玩 `demo-v1.6`；Android `1.6-demo` / versionCode 7。
+- 说明：上一轮 `demo-v1.5` 的 Linux CI 资产名通常是 `/`；但本地 Windows APK 会中招，且旧 WebView 的 JS 兼容/启动反馈本身也是隐患；本轮统一采用跨平台 `jar` 资源打包并加 guard。
 
 ## v2.0.3 插图优化（`demo-v1.5`）
 

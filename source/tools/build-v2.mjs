@@ -1,4 +1,4 @@
-﻿import { build } from 'esbuild';
+import { build } from 'esbuild';
 import { cp, mkdir, rm, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -10,7 +10,11 @@ await build({
   entryPoints: [path.join(root, 'src/v2/main.ts')],
   bundle: true,
   format: 'iife',
-  target: ['chrome120'],
+  // Android System WebView on older phones can be much older than the desktop browsers we
+  // test on. Optional chaining / nullish coalescing (Chrome 80+) and async syntax (Chrome 55+)
+  // made the page a black screen on those WebViews, so emit ES2015-compatible output.
+  // Runtime polyfills for padStart / Object.entries / toggleAttribute live in src/v2/index.html.
+  target: ['chrome51'],
   outfile: path.join(out, 'app.js'),
   sourcemap: false,
   minify: false,

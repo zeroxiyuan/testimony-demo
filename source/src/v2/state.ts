@@ -539,7 +539,7 @@ export class V2Game {
         const used = new Set(c2.cast);
         let pool = TOWN.map((_, i) => i).filter((i) =>
           !used.has(i) && !this.convicted.includes(i) && !futureVictims.has(i) && TOWN[i]!.she === oldProf.she && TOWN[i]!.id !== this.missing?.id);
-        const earlier = new Set(this.cases.slice(0, c2.id).flatMap((x) => x.cast));
+        const earlier = new Set(this.cases.slice(0, c2.id).reduce<number[]>((all, x) => all.concat(x.cast), []));
         const fresh = pool.filter((i) => !earlier.has(i));
         if (fresh.length) pool = fresh;
         if (!pool.length) {
