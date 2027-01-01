@@ -424,9 +424,11 @@ export class V2Game {
   ensureTalk(c: V2Case, p: number): void {
     if (c.dialogue[p]?.length) return;
     const prof = person(c, p);
+    // case-dialogues 里有些 hello 自带一对引号；这里统一去掉再包一层，避免““……””双引号。
+    const hello = String(prof.hello ?? '你来了。').trim().replace(/^[“”"]+/, '').replace(/[“”"]+$/, '');
     c.dialogue[p] = [
       { who: 'stage', text: `（${prof.voice}）` },
-      { who: 'them', text: `“${prof.hello ?? '你来了。'}”` },
+      { who: 'them', text: `“${hello}”` },
     ];
   }
 

@@ -216,7 +216,8 @@ async function scenarioD() {
   console.log('D: force-save in non-test mode (explicit + pagehide) survives reload and Continue');
   const errors = [];
   const page = await newPage(errors);
-  await page.goto(base + '?demo=1&mobile=1'); await wait(page, 300);
+  // 现场模式是正常游玩的默认入口；这个旧场景专门回归经典卷宗的存档/继续，显式走 classic。
+  await page.goto(base + '?demo=1&mobile=1&classic=1'); await wait(page, 300);
   await page.evaluate(() => localStorage.clear());
   await page.reload(); await wait(page, 300);
   await page.locator('[data-act="new"]').click(); await wait(page, 120);

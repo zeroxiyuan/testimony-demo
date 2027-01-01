@@ -1,6 +1,8 @@
 # 《证词》试玩版（前两天）
 
-> 当前试玩 Release：**demo-v1.6**（源码与完整版同步）。完整版为六天六案；试玩版仍为两天两案、20 小时。第一轮 12 条测试报告修复见 [README.md](README.md) 的 v2.0.1 小节；第二轮（盘查名单/物证文案、被判人物不再出现、跨天延后跳转、每案对白不同、随机物证、成就同步）见 v2.0.2 小节；第三轮**七张主视觉插图重做**见 v2.0.3 小节；第四轮 **Android APK 黑屏修复**（Windows aapt2 反斜杠资源路径 → Android AssetManager 找不到 www；改由 JDK jar 跨平台打资源并加构建断言；JS 降到 Chrome 51 兼容旧 WebView；原生/网页启动错误遮罩与重试；渲染进程重建；WebView 缺失提示；禁用缓存）见 v2.0.4 小节。
+> 当前试玩 Windows：**v2.6.0 场景建模升级 · 写实道具 + 五间房精修**（源码与完整版同步；`release-demo/Testimony-Demo-2.6.0-portable.exe`）。Android 最新 APK：**2.2-demo / versionCode 13**（现代 WebView 支持 WebGL2 时进入现场模式；无 WebGL2 的旧 WebView 自动退回经典界面）。完整版为六天六案；试玩版仍为两天两案、20 小时。第一轮 12 条测试报告修复见 [README.md](README.md) 的 v2.0.1 小节；第二轮（盘查名单/物证文案、被判人物不再出现、跨天延后跳转、每案对白不同、随机物证、成就同步）见 v2.0.2 小节；第三轮**七张主视觉插图重做**见 v2.0.3 小节；第四轮 **Android APK 黑屏修复**（Windows aapt2 反斜杠资源路径 → Android AssetManager 找不到 www；改由 JDK jar 跨平台打资源并加构建断言；JS 降到 Chrome 51 兼容旧 WebView；原生/网页启动错误遮罩与重试；渲染进程重建；WebView 缺失提示；禁用缓存）见 v2.0.4 小节；v2.1.0 现场模式、v2.1.1 建模优化、v2.1.2 光影动态、v2.2.0 高精度 GLB 人物、v2.3.0 2D 立绘内嵌 3D、v2.4.0 豆包 Seedream 18 张正式立绘接入、v2.5.0 第一人称交互重做、v2.6.0 场景建模升级（写实道具、建筑收口、灯光与细节；详见 README 开头）见 README 开头。
+
+> **v2.1 现场模式（2026-12-24）**：正常游玩默认先进入 **2D 主页**（当前案卷插画 + 五个可点地方 + 底部五个人物 + 左侧六案按钮）。点地方 → **第一人称 3D 现场**（拖动环顾、WASD/方向键/屏幕方向键移动、场景热点“看门窗/盘查”）；点人物 → **3D 问话**（人物坐在书桌后，对话卷纸停靠右侧；手机端底部弹层）。原“卷宗 / 写判决书 / 归档”仍在，可从“卷宗”进入并从经典案卷的“3D 现场”按钮返回。`?classic=1` 保留经典界面；无 WebGL2 的旧 WebView 自动退回经典。详见 README 的 v2.1 小节。试玩版与完整版共用源码，界面上仍只开放前两天、前两案。
 
 ## 范围
 
@@ -28,12 +30,12 @@
 - 文件：`证词-试玩版-Android.apk`
 - 包名：`com.testimony.demo`
 - 应用名：证词：试玩版
-- 版本：`1.6-demo` / versionCode 7
+- 版本：`2.2-demo` / versionCode 13
 - minSdk：24（Android 7.0）
 - targetSdk：35（Android 15）
 - 方向：**竖屏**
-- 体积：约 13.8 MB
-- 离线：HTML/CSS/JS、3D 插画、两首音乐均在 APK 内
+- 体积：约 40.7 MB
+- 离线：HTML/CSS/JS、3D 插画、写实场景模型（11 个 Poly Haven CC0 glTF 道具）、两首音乐均在 APK 内
 - 存储：WebView `https://app.local` 的 localStorage；卸载应用会清空存档
 - 签名：demo 自签证书，APK Signature Scheme v2 + v3
 - 权限：INTERNET（仅用于 WebView 本地虚拟源 `https://app.local`，不访问外部网络）

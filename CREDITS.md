@@ -1,8 +1,13 @@
 # External art and music credits
 
+## 2D 问话人物立绘 · v2.3.0 / v2.4.0
+
+- `src/v2/assets/portraits/*.png`（18 张）是**用户用豆包 Seedream 5.0 Flash 按本项目提供的设定与提示词生成并提供**的 2D 人物立绘；本项目只做了绿幕抠图、去水印、放大与游戏内接入（原始 256×384 预览在 `docs/portraits-source/`）。人物图片的版权/许可由生成者与豆包/Seedream 用户条款决定，请在正式发行前自行确认。
+- v2.3.0 阶段曾放入的程序绘制占位剪影已被 v2.4.0 的正式立绘全部替换；v2.2.0 曾短暂尝试的 MakeHuman / MPFB CC0 GLB 人物（5 个约 18MB）已在 v2.3.0 **全部移除**，不再随游戏分发。人物设定、穿搭与生图提示词见 [docs/CHARACTER_BIBLE.md](docs/CHARACTER_BIBLE.md)。
+
 ## 3D models — Poly Haven (CC0)
 
-The case illustrations are real-time Three.js renders built around these **Poly Haven** models. All are licensed **CC0** (public domain). Source files are under `external/models/<id>/`, each with its own `MANIFEST.json` and original download URLs.
+The case illustrations are real-time Three.js renders built around these **Poly Haven** models. All are licensed **CC0** (public domain). Source files are under `external/models/<id>/`, each with its own `MANIFEST.json` and original download URLs. Since v2.6.0, 11 of them are also loaded at runtime as physical props in the first-person 3D rooms (see the table below).
 
 | Model | Used in |
 | --- | --- |
@@ -21,6 +26,26 @@ The case illustrations are real-time Three.js renders built around these **Poly 
 | [painted_wooden_chair_02](https://polyhaven.com/a/painted_wooden_chair_02) | 两个人 / 柜子第三层 / 第七个名字 |
 | [crowbar_01](https://polyhaven.com/a/crowbar_01) | 被搬动的人 |
 | [cement_bag](https://polyhaven.com/a/cement_bag) | 参考素材；成片改用自建麻袋 |
+
+### v2.6.0 现场模式 · 3D 写实道具（`src/v2/assets/models/`）
+
+The interactive 3D rooms load these 11 Poly Haven CC0 models at runtime. The originals (1K) stay in `external/models/<id>/`; the copies packaged with the game are under `src/v2/assets/models/<id>/` with JPEG textures downsized to ≤512px (about 6.8 MB total) to keep the APK/exe small. Electron, Android WebView and local http load them; a plain browser opened via `file://` keeps the programmatic furniture instead.
+
+| Model | Used in (v2.6.0 3D 现场) |
+| --- | --- |
+| [wooden_table_02](https://polyhaven.com/a/wooden_table_02) | 客厅茶桌、书房书桌、厨房案桌、车库工作台 |
+| [painted_wooden_chair_02](https://polyhaven.com/a/painted_wooden_chair_02) | 客厅两把、书房两把、花园井边一把 |
+| [vintage_oil_lamp](https://polyhaven.com/a/vintage_oil_lamp) | 客厅边柜 |
+| [book_encyclopedia_set_01](https://polyhaven.com/a/book_encyclopedia_set_01) | 客厅与书桌桌面 |
+| [binder_notebook](https://polyhaven.com/a/binder_notebook) | 客厅小圆几、书房书桌 |
+| [wooden_bucket_02](https://polyhaven.com/a/wooden_bucket_02) | 厨房灶前、花园井边 |
+| [wooden_crate_01](https://polyhaven.com/a/wooden_crate_01) | 厨房、花园屋前、车库与卡车车斗 |
+| [Lantern_01](https://polyhaven.com/a/Lantern_01) | 花园长凳、车库工作台 |
+| [old_tyre](https://polyhaven.com/a/old_tyre) | 卡车四轮、车斗备胎、车库立放/斜靠旧胎 |
+| [hand_truck](https://polyhaven.com/a/hand_truck) | 车库左墙 |
+| [crowbar_01](https://polyhaven.com/a/crowbar_01) | 车库工具板 |
+
+所有模型均为 **CC0**，可自由使用与再分发；此处仍列出作者与来源以示致谢。原始下载与 `MANIFEST.json` 见 `external/models/`。
 
 ## HDRIs — Poly Haven (CC0)
 

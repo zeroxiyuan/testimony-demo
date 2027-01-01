@@ -4,7 +4,7 @@ import { CASE_BRIEFS, CASE_SCRIPTS, LORE, TOWN } from './data.ts';
 import { castify, clockText, durationText, person, personName, THREADS, V2Game } from './state.ts';
 import type { V2Case } from './state.ts';
 
-type Screen = 'menu' | 'prologue' | 'board' | 'case' | 'archive';
+type Screen = 'menu' | 'prologue' | 'board' | 'case' | 'archive' | 'field';
 interface SaveSlot {
   at: string;
   day: number;
@@ -87,6 +87,8 @@ let musicOn = true;
 let settings = { zoom: MOBILE ? 1 : 1.2, volume: 0.24 };
 try { const raw = localStorage.getItem('testimony.v2.settings'); if (raw) Object.assign(settings, JSON.parse(raw)); } catch { /* ignore */ }
 let testMode = QUERY.has('test');
+/** 新现场体验：正常游玩默认启用；自动化测试与 ?classic=1 保留经典卷宗界面。 */
+const FIELD_UI = !QUERY.has('classic') && (QUERY.has('field') || !testMode);
 let music: HTMLAudioElement | null = null;
 let appInBackground = false;
 let eventLines: string[] = [];
@@ -566,6 +568,7 @@ function timeBar(): string {
 
 function menu(): void {
   screen = 'menu';
+  hideFieldLayer();
   document.body.classList.remove('drawer-open');
   document.body.classList.remove('modal-open');
   document.documentElement.classList.remove('modal-open');
@@ -603,6 +606,7 @@ function menu(): void {
 
 function board(): void {
   screen = 'board';
+  hideFieldLayer();
   document.body.classList.remove('drawer-open');
   document.body.classList.remove('modal-open');
   document.documentElement.classList.remove('modal-open');
@@ -674,6 +678,7 @@ function setDrawer(open: boolean): void {
 
 function casePage(): void {
   screen = 'case';
+  hideFieldLayer();
   document.body.classList.remove('modal-open');
   document.documentElement.classList.remove('modal-open');
   if (checkDeadline()) return;
@@ -775,7 +780,7 @@ ${!postMode && asked ? `<p class="person-claim">${refuted ? (ref!.kind === 'else
       <header class="case-top">
         <button class="btn btn-paper btn-sm" data-act="${reviewMode || postMode ? 'archive-return' : 'menu'}">${reviewMode || postMode ? '← 归档' : '← 封面'}</button>
         <div><p class="eyebrow">${esc(c.chapter)}</p><h1>${esc(c.title)}</h1></div>
-        <div class="case-top-right">${timeBar()}${reviewMode ? '<span class="review-label">归档回看</span>' : postMode ? `<button class="btn btn-seal btn-sm" data-act="drawer-toggle">${drawerOpen ? '收起人物' : '人物 · 对话'}</button><span class="review-label">判决之后</span>` : `<button class="btn btn-seal btn-sm" data-act="drawer-toggle">${drawerOpen ? '收起调查' : '调查 · 人 / 地方'}</button><button class="btn btn-ink btn-sm" data-act="verdict">写判决书</button>`}</div>
+        <div class="case-top-right">${timeBar()}${reviewMode ? '<span class="review-label">归档回看</span>' : postMode ? `<button class="btn btn-seal btn-sm" data-act="drawer-toggle">${drawerOpen ? '收起人物' : '人物 · 对话'}</button><span class="review-label">判决之后</span>` : `<button class="btn btn-seal btn-sm" data-act="drawer-toggle">${drawerOpen ? '收起调查' : '调查 · 人 / 地方'}</button><button class="btn btn-ink btn-sm" data-act="verdict">写判决书</button>${FIELD_UI ? '<button class="btn btn-paper btn-sm" data-act="field-return">3D 现场</button>' : ''}`}</div>
       </header>
       ${caseArt(script.id)}
       ${tutText ? `<div class="tutorial">${esc(tutText)}</div>` : ''}
@@ -813,9 +818,16 @@ ${!postMode && asked ? `<p class="person-claim">${refuted ? (ref!.kind === 'else
 }
 
 function snapshotRun(): unknown {
+  // session.traces 里 undefined = 未盘查、null = 已盘查但没人；JSON 会把二者都写成 null。
+  // 存档时把“未盘查”编码成 -1，恢复时再还原，免得读档后所有地方都像已经查过。
+  const cases = game.cases.map((c) => ({
+    ...c,
+    session: { ...c.session, traces: c.session.traces.map((t) => (t === undefined ? -1 : t)) },
+  }));
   return {
     game: {
       ...game,
+      cases,
       achievements: [...game.achievements],
       seenLore: [...game.seenLore],
     },
@@ -840,7 +852,7 @@ function persistRecord(): void {
 
 function saveProgress(): void {
   if (!game || game.over) return;
-  if (screen !== 'case' && screen !== 'archive') return;
+  if (screen !== 'case' && screen !== 'archive' && screen !== 'field') return;
   const base = record ?? {
     loop: game.loop,
     endings: [],
@@ -870,7 +882,7 @@ function saveProgress(): void {
  */
 function forceSaveProgress(): void {
   if (testMode || !game || game.over) return;
-  if (screen !== 'case' && screen !== 'archive') return;
+  if (screen !== 'case' && screen !== 'archive' && screen !== 'field') return;
   const base = record ?? {
     loop: game.loop,
     endings: [],
@@ -906,6 +918,7 @@ window.__v2SaveNow = forceSaveProgress;
 window.__v2AppBackground = setAppBackground;
 window.__v2HandleBack = (): boolean => {
   if (modal) { modal = null; render(); return true; }
+  if (screen === 'field' && fieldWin.TestimonyField?.back()) return true;
   if (drawerOpen) { setDrawer(false); return true; }
   return false;
 };
@@ -928,7 +941,9 @@ function restoreRun(snap: unknown): void {
   restored.seenLore = new Set((raw.seenLore as string[] | undefined) ?? []);
   restored.cases = (raw.cases as V2Case[]).map((c) => ({
     ...c,
-    session: Object.assign(Object.create(Session.prototype), c.session),
+    session: Object.assign(Object.create(Session.prototype), c.session, {
+      traces: (c.session as unknown as { traces?: (number[] | null | undefined | -1)[] }).traces?.map((t) => (t === -1 || t === undefined ? undefined : t)) ?? new Array(5).fill(undefined),
+    }),
   }));
   restored.pausedStack = Array.isArray(raw.pausedStack) ? (raw.pausedStack as number[]) : [];
   if (DEMO) {
@@ -949,7 +964,7 @@ function restoreRun(snap: unknown): void {
     archiveVerdict?: Parameters<V2Game['judge']>[1] | null;
     archiveWalkNote?: string;
   };
-  screen = saved.screen === 'archive' ? 'archive' : 'case';
+  screen = saved.screen === 'archive' ? 'archive' : (FIELD_UI && !saved.postMode ? 'field' : 'case');
   modal = null;
   pendingPostAdvance = null;
   modalWasOpen = false;
@@ -1009,12 +1024,123 @@ function savesBody(): string {
 }
 
 
+// ---------------------------------------------------------------- 现场模式（2D 主页 + 第一人称 3D 现场）
+let fieldLoading: Promise<boolean> | null = null;
+const fieldWin = window as any;
+function hideFieldLayer(): void {
+  document.body.classList.remove('field-mode');
+  fieldWin.TestimonyField?.hide();
+}
+function webglOK(): boolean {
+  try { return typeof WebGL2RenderingContext !== 'undefined' && !!document.createElement('canvas').getContext('webgl2'); } catch { return false; }
+}
+function ensureField(): Promise<boolean> {
+  if (fieldWin.TestimonyField) return Promise.resolve(true);
+  if (!webglOK()) return Promise.resolve(false);
+  if (!fieldLoading) {
+    fieldLoading = new Promise<boolean>((resolve) => {
+      const s = document.createElement('script');
+      s.src = './field.js'; s.async = true;
+      s.onload = () => resolve(Boolean(fieldWin.TestimonyField));
+      s.onerror = () => resolve(false);
+      document.head.appendChild(s);
+    });
+  }
+  return fieldLoading;
+}
+async function fieldEnter(introId?: number): Promise<void> {
+  if (!FIELD_UI) {
+    screen = 'case'; musicTrack('case');
+    if (introId !== undefined) openIntro(introId); else casePage();
+    return;
+  }
+  const ok = await ensureField();
+  if (!ok) {
+    // 老旧 WebView / 无 WebGL2：自动退回经典卷宗界面，保证还能玩。
+    screen = 'case'; musicTrack('case');
+    if (introId !== undefined) openIntro(introId); else casePage();
+    return;
+  }
+  screen = 'field';
+  modal = null; modalWasOpen = false;
+  document.body.classList.remove('modal-open'); document.documentElement.classList.remove('modal-open');
+  document.body.classList.add('field-mode');
+  app.innerHTML = '';
+  fieldWin.TestimonyField!.mount(fieldWin.__v2FieldBridge);
+  musicTrack('case');
+  if (introId !== undefined) openIntro(introId); else fieldWin.TestimonyField!.show();
+}
+const fieldBridge = {
+  getGame: () => game,
+  hud: () => ({ day: game.day, days: game.totalDays, slot: clockText(game.slot), left: durationText(game.timeLeft), demo: game.isDemo }),
+  isModalOpen: () => Boolean(modal),
+  openIntro: (id: number) => { openIntro(id); },
+  openTalk: (p: number) => {
+    const c = game.current; if (!c || c.status !== 'active') return;
+    game.ensureTalk(c, p);
+    openModal({ kind: 'talk', p });
+  },
+  openPlace: (L: number) => { if (!game.current) return; placeLines = []; openModal({ kind: 'place', L }); },
+  fieldLook: (L: number) => {
+    const c = game.current; if (!c || c.status !== 'active') return;
+    if (!c.looked.includes(L)) c.looked.push(L);
+    placeLines = PLACE_DETAILS[L] ?? PLACE_DETAILS[0]!;
+    openModal({ kind: 'place', L });
+  },
+  fieldSurvey: (L: number) => {
+    const c = game.current; if (!c || c.status !== 'active') return;
+    if (c.session.traces[L] === undefined) {
+      game.survey(c, L);
+      if (game.over) { renderEnding(); return; }
+      if (game.pending.length) { openModal({ kind: 'event' }); return; }
+    }
+    placeLines = [];
+    openModal({ kind: 'place', L });
+  },
+  openVerdict: () => {
+    if (game.current?.deductionCommitted) { openModal({ kind: 'verdict' }); return; }
+    deductionError = '';
+    verdictDraft = { kind: null, target: null };
+    openModal({ kind: 'deduction' });
+  },
+  openClassic: () => {
+    if (game.over) { renderEnding(); return; }
+    screen = 'case'; hideFieldLayer(); casePage();
+  },
+  backToMenu: () => {
+    saveProgress();
+    screen = 'menu'; modal = null; musicTrack('menu'); menu();
+  },
+  openArchiveIndex: () => { openModal({ kind: 'archive-index' }); },
+  archiveContinue: () => {
+    if (game.nextCase()) {
+      reviewMode = false; postMode = false; postAsked = []; postTurns = {}; deduction = { time: null, scene: null }; deductionError = ''; bystanderWho = ''; advocateTurns = [];
+      void fieldEnter(game.activeId);
+    } else if (game.over) { renderEnding(); } else { openModal({ kind: 'town' }); }
+  },
+  save: () => saveProgress(),
+};
+fieldWin.__v2FieldBridge = fieldBridge;
+
 function render(): void {
   const closedModal = modalWasOpen && !modal;
   modalWasOpen = Boolean(modal);
   if (!modal) { document.body.classList.remove('modal-open'); document.documentElement.classList.remove('modal-open'); }
   if (game.over) { renderEnding(); return; }
   if (modal) { renderModal(); return; }
+  if (screen === 'field') {
+    if (checkDeadline()) return;
+    if (!fieldWin.TestimonyField) {
+      app.innerHTML = '<div class="field-loading">正在走进现场……</div>';
+      void fieldEnter();
+      return;
+    }
+    document.body.classList.add('field-mode');
+    app.innerHTML = '';
+    fieldWin.TestimonyField.show();
+    return;
+  }
+  hideFieldLayer();
   if (screen === 'menu') menu();
   else if (screen === 'prologue') renderPrologue();
   else if (screen === 'archive') renderArchive();
@@ -1034,7 +1160,7 @@ function closeModalAndResume(): void {
 
 function openModal(m: NonNullable<Modal>): void {
   if (checkDeadline()) return;
-  if (screen === 'case' || screen === 'archive') saveProgress();
+  if (screen === 'case' || screen === 'archive' || screen === 'field') saveProgress();
   const sameKind = modal?.kind === m.kind;
   const prevTop = sameKind ? (document.querySelector<HTMLElement>('.modal-card')?.scrollTop ?? 0) : 0;
   if (!modal) {
@@ -1544,6 +1670,7 @@ function priorCaseBody(id: number): string {
 
 
 function renderArchive(): void {
+  hideFieldLayer();
   document.body.classList.remove('modal-open');
   document.documentElement.classList.remove('modal-open');
   const c = game.current;
@@ -2026,6 +2153,7 @@ function endingReviewHtml(): string {
 
 function renderEnding(): void {
   pendingPostAdvance = null;
+  hideFieldLayer();
   modal = null;
   modalWasOpen = false;
   document.body.classList.remove('modal-open');
@@ -2070,6 +2198,7 @@ async function startNew(loop = 1): Promise<void> {
 
 function renderPrologue(): void {
   screen = 'prologue';
+  hideFieldLayer();
   document.body.classList.remove('modal-open');
   document.documentElement.classList.remove('modal-open');
   app.innerHTML = `
@@ -2251,11 +2380,16 @@ document.addEventListener('click', async (ev) => {
     return;
   }
   if (act === 'new') { await startNew(1); return; }
-  if (act === 'prologue-go') { screen='case'; musicTrack('case'); openIntro(0); return; }
+  if (act === 'prologue-go') {
+    musicTrack('case');
+    if (FIELD_UI) { void fieldEnter(0); return; }
+    screen='case'; openIntro(0); return;
+  }
   if (act === 'ng') { await startNew((record?.loop ?? 1) + 1); game.achievements.add('loop2'); syncRecordMeta(); return; }
   if (act === 'menu') { screen='menu'; modal=null; game.over=false; musicTrack('menu'); menu(); return; }
   if (act === 'board') { modal=null; board(); return; }
-  if (act === 'open') { const id=Number(el.dataset.id); game.activeId=id; drawerOpen=false; const cc=game.cases[id]!; if (!cc.introSeen) openIntro(id); else { modal=null; casePage(); } return; }
+  if (act === 'open') { const id=Number(el.dataset.id); game.activeId=id; drawerOpen=false; const cc=game.cases[id]!; if (FIELD_UI) { void fieldEnter(cc.introSeen ? undefined : id); return; } if (!cc.introSeen) openIntro(id); else { modal=null; casePage(); } return; }
+  if (act === 'field-return') { void fieldEnter(); return; }
   if (act === 'archive') { const id=Number(el.dataset.id); game.archive(game.cases[id]!); if (game.over) { renderEnding(); return; } modal=null; board(); return; }
   if (act === 'reopen') { const id=Number(el.dataset.id); game.reopen(game.cases[id]!); board(); return; }
   if (act === 'submit') { game.submit(); renderEnding(); return; }
@@ -2272,6 +2406,7 @@ document.addEventListener('click', async (ev) => {
     drawerOpen = false;
     game.tutorial = game.day === 1 && game.cases[0]!.status === 'active';
     game.tutorialStep = game.tutorial ? 0 : 4;
+    if (screen === 'field') { if (game.pending.length) { openModal({kind:'event'}); return; } render(); window.scrollTo(0, 0); return; }
     if (game.pending.length) { openModal({kind:'event'}); return; }
     casePage();
     window.scrollTo(0, 0);
@@ -2687,7 +2822,10 @@ document.addEventListener('click', async (ev) => {
     return;
   }
   if (act === 'archive-continue' || act === 'archive-next') {
-    if (game.nextCase()) { reviewMode = false; postMode = false; postAsked = []; postTurns = {}; deduction = { time: null, scene: null }; deductionError = ''; bystanderWho = ''; advocateTurns = []; screen = 'case'; openIntro(game.activeId); }
+    if (game.nextCase()) {
+      reviewMode = false; postMode = false; postAsked = []; postTurns = {}; deduction = { time: null, scene: null }; deductionError = ''; bystanderWho = ''; advocateTurns = [];
+      if (FIELD_UI) { void fieldEnter(game.activeId); } else { screen = 'case'; openIntro(game.activeId); }
+    }
     else if (game.over) { renderEnding(); }
     else { openModal({ kind: 'town' }); }
     return;
@@ -2705,6 +2843,10 @@ document.addEventListener('click', async (ev) => {
     drawerOpen = false;
     modal = null;
     document.body.classList.remove('drawer-open');
+    if (FIELD_UI) {
+      void fieldEnter().then(() => { if (!game.over && game.pending.length) openModal({ kind: 'event' }); });
+      return;
+    }
     screen = 'case';
     if (game.over) { renderEnding(); return; }
     if (game.pending.length) { openModal({ kind: 'event' }); return; }
@@ -2758,7 +2900,7 @@ document.addEventListener('click', async (ev) => {
     return;
   }
   if (act === 'epilogue-close') { record = game.record() as unknown as typeof record; modal=null; board(); return; }
-  if (act === 'event-choice') { const i=Number(el.dataset.i); const lines=game.chooseEvent(i); if (game.over) { renderEnding(); return; } if (game.pending.length) { openModal({kind:'event'}); } else { modal=null; if (screen==='case') casePage(); else if (screen==='archive') renderArchive(); else board(); } return; }
+  if (act === 'event-choice') { const i=Number(el.dataset.i); const lines=game.chooseEvent(i); if (game.over) { renderEnding(); return; } if (game.pending.length) { openModal({kind:'event'}); } else { modal=null; if (screen==='case') casePage(); else if (screen==='archive') renderArchive(); else if (screen==='field') render(); else board(); } return; }
 });
 
 function checkDeadline(): boolean {
@@ -2780,7 +2922,7 @@ function checkDeadline(): boolean {
   document.body.classList.remove('drawer-open');
   game.pending = [];
   if (game.nextCase()) {
-    screen = 'case';
+    screen = FIELD_UI ? 'field' : 'case';
     openIntro(game.activeId);
     return true;
   }
@@ -2810,7 +2952,7 @@ function maybeShowNextCase(prevDay: number): boolean {
   postAsked = [];
   postTurns = {};
   game.pending = [];
-  screen = 'case';
+  screen = FIELD_UI ? 'field' : 'case';
   openIntro(game.activeId);
   return true;
 }

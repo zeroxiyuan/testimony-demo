@@ -1,100 +1,61 @@
-# 证词 · 试玩版 demo-v1.6（前两天）
+# 证词 · 试玩版 demo-v2.6（前两天）
 
 > 一九七六年，城关镇。你只有两天，两本案卷，二十个小时。
 
-这是《证词》的 **两天两案试玩版**。`demo-v1.6` 重点修复 Android APK 打开黑屏/有时打不开，并补上旧 WebView 与启动失败时的可读提示。
-
-## demo-v1.6 Android 黑屏修复
-
-- **确认根因**：Windows 上用 `aapt2 -A assets` 打包时，嵌套资源名写成反斜杠（`assets/www\app.js`）。Android `AssetManager` 把 `www\app.js` 当根目录单文件，`getAssets().list("www")` 为空，`open("www/index.html")` 抛 `FileNotFoundException`，本地 `https://app.local` 只能 404 → WebView 黑屏。Android 9 / WebView 66 模拟器复现；修复前 `assets www=[]`、日志 `asset missing: www/index.html`。
-- **资源路径修复**：改用 JDK `jar uf0` 把 `assets/` 加入 APK（各平台都写 `/`）；构建末尾自动 `jar tf` 断言所有 `assets/` 条目无反斜杠，且必须包含 index/app.js/style.css/图片/音频，否则构建失败。Linux CI 与 Windows 本地构建现在走同一路径。
-- **旧 WebView 兼容**：JS 构建目标从 `chrome120` 降到 `chrome51`，展开 `?.` / `??` / async/await；`index.html` 补 `padStart`、`Object.entries`、`toggleAttribute`。原包在 WebView 66 上即使资源修好也会因可选链语法失败。
-- **启动不再黑屏**：网页端 ES5 启动守卫（脚本失败/异常/超时 → “启动遇到问题”+错误摘要+重新加载，正常启动自动消失）；原生启动/错误遮罩；`onReceivedError` / `onReceivedHttpError` / SSL / 超时展示可读错误与“重新加载”；`onRenderProcessGone` 重建 WebView；WebView 缺失/被禁用显示“系统 WebView 初始化失败”；`LOAD_NO_CACHE` + 响应 `Cache-Control: no-store` 防旧缓存；`android:largeHeap="true"`。
-- **实测（Android 9 模拟器，WebView 66.0.3359.158）**：修复前黑屏；修复后封面、序章、第一案卷宗、调查抽屉、问话均正常；音频取得 AudioFocus；禁用 WebView 时显示可读错误页而非闪退。
-- **版本**：Android `1.6-demo` / versionCode 7。
-
-## demo-v1.5 插图优化
-
-- **井台（清晨六点）**：改成蓝灰曙光；双坡瓦顶井架、辘轳与摇柄、井沿药碗与“安神”药包、石阶青苔、水洼倒影、低雾萤火、篱笆晾衣绳、长凳竹篮；新增远屋、树线与晨烟，去掉贴片黑剪影。
-- **被搬动的人（凌晨三点）**：半开的木板滑门与暖光门缝、“城关供销社 · 车库”木牌、吊灯、货架罐绳、梯子、油壶水桶铁桶、拖痕湿脚印与更细雨丝；水洼加涟漪与倒影。
-- **两个人（夜里十一点）**：两把椅子、两只茶、两套纸笔；墙面“明察秋毫”、奖状与 11:05 挂钟；桌上案卷台账、钢笔、墨水瓶、放大镜与卷宗箱；粗绞索带绳结与投影。
-- **第七个名字（凌晨三点）**：改造成有肩有颈的麻布粮袋、木托盘、塌袋麦粒与铁勺；“城关粮站 · 一号仓”木牌、“颗粒归仓”红横幅、值班通知、高窗冷光、粮账/算盘/样粮罐、板凳上的帽子与靴子；去掉黑剪影。
-- **柜子第三层（清晨六点）**：铁火盆、炭块、卷曲半燃纸页、烟与火星；烧焦纸、档案盒、断锁、木桶与抹布；“清正廉明”、奖状、6:05 挂钟与将亮未亮的晨窗。
-- **最后一页（第六天早上）**：从夜书房改成清晨的教师客厅——晨窗暖光、亮灯、课本与地球仪、“优秀教师”奖状、全家福、孩子的“妈妈和我”与“好好学习 天天向上”、作业本/红笔/苹果/热茶/暖壶、缝纫篮毛线与旧书包。
-- **封面**：同一口井的夜景补足月色、暖窗、晾衣绳、长凳竹篮与更深远的院子；菜单封面区域加高、提亮并调整裁切，让井灯与院落在标题后可见。
-- **时间对齐**：第一案晨光、第三案 11:05、第四案凌晨高窗、第五案 6:05 晨窗、第六案 7:10 晨窗；墙上奖状/书法/横幅/招牌均为场景内原创程序贴图。
-- **版本**：Android `1.5-demo` / versionCode 6。
-
-## demo-v1.4 新增整改（第二轮）
-
-- **“物证里有沈玉兰”及同类文本全部改正**：盘查结果统一称为“盘查名单”；人物卡、问话/对质记录、推演提示、结局真相里的“某地的物证里有/没有某人”全部改为“某地的盘查名单里有/没有某人”。对质按钮与台词改为把“盘查名单”摊在面前；“物证”只用于真正的物证卡/关键物证。
-- **被判的人不再出现**：任一案起诉并判决后，该人从所有后续案件中撤下，由未判刑的同性别镇民替补；案情、事件、证物说明与对白中的姓名随 `castAliases` 替换，五人名单与职业按当前 cast 动态生成。该人同时从判决后“人物 · 对话”抽屉、后续案调查抽屉/镇上闲人、“人物支线/镇民名册”、街坊/不见的人候选中移除。原会在后续死亡的祝小满、韩素梅不再列入第三/四案嫌疑人，避免“先判后又成死者”；第五案为无痕案（正解存疑），若错判罗秀英，第六案仍会换人。
-- **跨天不再立刻跳下一案**：问话/盘查把时间推到归档线时，先保留当前对话或盘查结果，关闭弹窗后再归档并进入下一案；判后追问跨天同理，先看完回答，关闭对话后再跳下一案。刚好超时的案件不再在跨天时生成新事件。
-- **每案人物对白全部不同**：新增 `case-dialogues.ts`，重复出场的 13 位镇民在每一案按“本案 + 站位”使用独立问候、闲聊、行踪回答、追问、细节、动机、对质与判后补充；全部非空字段跨案不重复；被判替补沿用该案该位置的本案对白。
-- **物证线索随机分布**：每案每件物证随机分配到“看门窗和地面”（免费，每处一次）或“盘查”（1 小时）并随机落到不同地点；每案两种方式各至少 2 条、至少分布在 4 个地点。两种方式取得物证都会在盘查页显示“取得物证”；盘查没查到人时也可能找到分到盘查的物证，文案明确区分“没查到人”与“取得物证”。询问只给口供/行踪，不再直接给物证。物证名称/说明去掉与随机地点冲突的“书房脚印/车库钥匙/井台边的药碗”等写法。
-- **人物表与文本对齐**：修正第二、三、四案“五个人”旧名单残留；案件群像与职业由 cast 动态生成；案件叙述旧人名随换人替换。
-- **成就与玩家操作数据同步**：`finish` 纳入成就清单；封面、结局统计、成就弹窗统一按同一份可见成就集合（试玩 14 项，文案“两日/两案”）计算；结局/菜单/面板/记录使用同一份合并后的长期成就与结局历史；新开一局继承成就、`loop2` 立即落盘；`lastRun` 增记提示次数、推演还原度、重开状态与判后追问次数。`witness` 只在真正听了第四案街坊后解锁，`missing` 以“不见的人”真实存在为准，`order` 在六案全对时解锁。
-- **版本**：Android `1.4-demo` / versionCode 5。
+这是《证词》的 **两天两案试玩版**，对应游戏 **v2.6.0「3D 场景建模升级」**。本轮把五间可环顾的第一人称 3D 房间从程序化白盒升级为“程序化结构 + Poly Haven CC0 写实道具 + 全屋细节”，同时保留 2D 正式立绘、3D 交互实体、鼠标同步准心与 F 键调查。
 
 ## 下载
 
-| 版本 | 资产 | 说明 |
+| 版本 | Release 资产 | 说明 |
 | --- | --- | --- |
-| Windows 便携版 | `Testimony-Demo-Windows.exe` | 双击运行，无需安装；约 96MB |
-| Android 版 | `Testimony-Demo-Android.apk` | Android 7.0+，竖屏，离线；约 14MB |
-| 许可与第三方组件 | `THIRD_PARTY_NOTICES.md` | **FFmpeg / Electron / Chromium 许可说明（建议先读）** |
-| 校验 | `SHA256SUMS.txt` | 两个安装包与许可说明的 SHA-256 |
+| Windows 便携版 | [Testimony-Demo-Windows.exe](https://github.com/zeroxiyuan/testimony-demo/releases/download/demo-v2.6/Testimony-Demo-Windows.exe) | 约 113MB，双击运行，无需安装 |
+| Android 版 | [Testimony-Demo-Android.apk](https://github.com/zeroxiyuan/testimony-demo/releases/download/demo-v2.6/Testimony-Demo-Android.apk) | 约 39MB，Android 7.0+，竖屏，离线 |
+| 校验 | [SHA256SUMS.txt](https://github.com/zeroxiyuan/testimony-demo/releases/download/demo-v2.6/SHA256SUMS.txt) | 两个安装包 + 许可说明的 SHA-256 |
+| 许可说明 | [THIRD_PARTY_NOTICES.md](https://github.com/zeroxiyuan/testimony-demo/releases/download/demo-v2.6/THIRD_PARTY_NOTICES.md) | Electron / Chromium / FFmpeg 许可 |
 
-## 本次修复（对应测试报告 12 条）
+## v2.6.0：3D 场景建模升级
 
-1. **手机侧边栏下限**：全屏调查抽屉固定为视口上下沿，`max-height:100dvh`、flex 布局与安全区；底部按钮贴住底边，不再没有下限/被裁切。
-2. **滚到底也能开抽屉**：抽屉与遮罩移出案件页的 `transform` 容器，滚到卷宗最底再点“调查”也会立即弹出。
-3. **对话保留状态、显示最底**：问话/追问/对质/盘查后自动滚到最新内容，不再每次回到顶部。
-4. **推演 UI 与文本一致**：
-   - “发现地”不再误写成“第一现场”；移尸案的“第一现场”是另一道特殊判断。
-   - 未调查时隐藏/锁定特殊判断与事件顺序；关键物证未取得前不会出现在推演里。
-   - 提示会先检查调查进度：没查到的部分不点名、不给答案，只让你回卷宗补查；调查够了才逐层给提示。
-5. **超时案件可重开**：因超时归档的案件，可在案后第一天花 **5 小时**、第二天花 **3 小时**重新开启。重开后**不再限时**，继续问人、盘查照常花时间。重开旧案时当前案暂停且不会因此超时，旧案判决后可“回到当前案”。
-6. **手机侧滑回退与强制存档**：Android 返回/侧滑手势先关闭弹窗、抽屉，再走退出确认；`onPause`、`onStop`、退出前、`pagehide`、`beforeunload` 均强制保存；Electron 新增同步存档 IPC，关闭窗口也能落盘。
-7. **后台静默**：切到后台时暂停背景音乐；回前台恢复。Android `onPause/onResume`、Electron 最小化/恢复、网页 `visibilitychange` 都已接入。
-8. **物证提取可见**：没查到人时不再“提示取不到样本却塞进物证”；必须明确“看门窗和地面”、成功盘查到人或问出物证，才会取得，并在盘查/对话弹窗中即时显示“取得物证”。推演里的物证选项只列已经探索出来的物证。
-9. **判后深究减价**：已经解出案件，判决后继续深究的对话不再一律 1–2 小时；完美还原时最低 30 分钟。
-10. **推演只能敲定一次**：填完即可敲定；敲定后不能修改、不能反复试错，只能继续选择怎么结案，确认后立刻归档。判后深究用时按还原程度（对上的推演项 / 全部项）缩减：最多原值，最少 30 分钟。
-11. **结局统一揭晓**：单案归档与旧案回看不再给“全案还原 / 当天真实去向 / 余波”；全部结束后，结局页“完整剧情”把两天（完整版为六天）的案件原貌、判决、余波与人物支线放在同一篇里，关键人名与事实标红。
-12. **FFmpeg 许可**：见下节与随附 `THIRD_PARTY_NOTICES.md`。
+![v2.6.0 五间房实拍](https://raw.githubusercontent.com/zeroxiyuan/testimony-demo/demo-v2.6/screenshots/rooms.jpg)
 
-## FFmpeg / Electron 许可提示
+- **11 个 Poly Haven CC0 写实道具**：木桌（客厅/书房/厨房/车库工作台）、白漆椅（客厅/书房/花园）、复古油灯、百科全书、卷宗夹、木桶、木箱、马灯、旧轮胎（卡车四轮/备胎/车库旧胎）、手推车、撬棍。贴图压到 512px，共约 6.8MB。
+- **加载与回退**：Electron、Android WebView、本地 http 下由 `GLTFLoader` 加载；加载成功后替换同位置、同尺寸的程序化家具；加载失败或普通浏览器 `file://` 自动保留程序化 fallback、不报错。
+- **五间房精修**：
+  - **客厅**：布艺扶手椅 + 小圆几（卷宗夹/搪瓷缸）+ 老挂钟 + 窗台盆栽 + 几何纹地毯；边柜油灯与补光。
+  - **书房**：写实书桌/白漆椅/书/卷宗夹；左墙手绘《城关镇》地图、废纸篓、卷宗捆、印泥印章、几何纹地毯；前椅左移不挡书桌。
+  - **厨房**：灶台后釉面砖挡板、后墙开放搁板（陶罐/碗/酱瓶/白瓷罐）、三屉竹蒸笼、柴火堆、木桶/木箱、窗台草药、手织地垫。
+  - **花园**：井亭披檐 + 井沿压石/青苔 + 井台石板 + 辘轳摇把；白漆椅、木桶、木箱、南瓜、长凳马灯、柴垛、大青石板、灌木野花、屋顶炊烟。
+  - **车库**：卡车新增前挡风/雨刷/引擎盖饰条/车标/轮眉/踏板/油箱/排气管/车牌/轮毂螺栓；四轮换旧轮胎、车斗放木箱；工具板加撬棍、工作台加马灯/零件盘/抹布；手推车、立放/斜靠轮胎、油渍、高窗。
+- **收口与光影**：木/水泥墙裙、顶角线、窗台窗楣；径向接触阴影；曝光/环境光与每房 2–3 盏分区补光；白漆椅/松木桌/木箱做旧调色。
+- **顺手修复**：车库“车斗”碰撞盒原先会挡住看向“车库门”标记的射线，已收紧到车身高度/车尾，10 个看/查实体都能正常瞄准。
+- **版本**：Windows/完整版 `v2.6.0`；Android `2.2-demo` / versionCode 13。试玩范围仍为两天两案、20 小时。
 
-Windows 试玩版使用 Electron 运行时，其中包含 Chromium 的 `ffmpeg.dll`。按 Electron 随附的 `LICENSES.chromium.html`，FFmpeg 主要采用 LGPL-2.1+（部分文件为 MIT/BSD 风格）；它不是本项目的代码，本项目未修改它，也没有使用独立 ffmpeg/ffprobe 或音视频转码步骤。随包保留 `LICENSE.electron.txt`、`LICENSES.chromium.html`，Release 另附 `THIRD_PARTY_NOTICES.md`。**再分发时请不要只提取 exe 而删除这些许可文件。** Android APK 不打包 FFmpeg。
+## 从 demo-v1.6 到 demo-v2.6
 
-## 试玩范围
-
-- **第 1 天 · 井台**：贾文渊死在井台边。限时到第 2 天 08:00（超时后可案后第一天花 5 小时重开）。
-- **第 2 天 · 被搬动的人**：陈敬和死在车库里。限时到第 2 天 18:00。
-- 共 **20 个游戏小时**；第 2 天 18:00 或点“结束试玩”后进入试玩结局。
-- 保留：调查抽屉、问人、盘查、看现场物证、事件时间线、定案推演、一次性敲定与判决、超时重开、判决后回看与人物对话、手动存档、设置、成就、人物支线、结案复盘与完整剧情。
-- 第 3–6 天与后四案不在试玩范围内；完整版为六天六案。
-
-## 手机端
-
-独立竖屏布局：底部固定动作栏、顶部时间卡、16:9 完整插画、全屏调查抽屉、底部抽屉式弹窗、2 列大按钮推演、底部安全区适配；本轮额外修复了抽屉定位/下限与对话滚底。
-
-## 安装提示
-
-- Windows 版为自签名便携程序，首次运行可能被 SmartScreen 提示；选择“更多信息 → 仍要运行”。
-- Android 版需允许“安装未知来源应用”；包名 `com.testimony.demo`，版本 `1.3-demo`（versionCode 4）。
-- 两个版本均为试玩版自签名，不是应用商店发布版本。
-
-## 构建来源
-
-- 工作流：`.github/workflows/build-demo.yml`
-- Windows：`source/electron-builder.demo.yml` + `source/electron/main-demo.cjs`；构建后检查打包目录含 `ffmpeg.dll`、`LICENSE.electron.txt`、`LICENSES.chromium.html`、`resources/THIRD_PARTY_NOTICES.md`
-- Android：`source/tools/build-android-demo.mjs` + `source/android-demo/MainActivity.java`
-- 源码与完整版说明见仓库 `source/` 与 `README.md`
+- **v2.1.x 现场模式**：2D 现场主页 + 第一人称 3D 房间 + 3D 问话；程序化人物、光影与五间房细节；主灯真实投影、浮尘、蒸汽、挂钟与桌面专属道具。
+- **v2.2.0 高精度 GLB 人物**：尝试 5 个基础角色覆盖 18 人；因仍显粗糙，v2.3.0 起全部移除。
+- **v2.3.0 2D 立绘内嵌 3D**：18 位人物改为立在 3D 书桌后的 2D 透明平面，参与透视并被桌面遮挡。
+- **v2.4.0 正式立绘**：豆包 Seedream 5.0 Flash 生成的 18 张立绘接入，绿幕抠图/去水印/放大 1024×1536。
+- **v2.5.0 第一人称交互重做**：每房 2 个 3D 交互实体（碰撞盒 + 金色菱形/圆环标记 + 瞄准括号框）；点击锁定指针、未锁定准心跟鼠标；F 键看/查，Esc 释放；移除屏幕热点。
+- **v2.6.0 场景建模升级**：本文上节；保留以上全部交互与立绘。
+- **六天六案与完整剧情**：v2.0 起扩展为六天六案、完整版；试玩版固定前两天前两案。更早的 v1.3–v1.6 UI/文本/物证随机/Android 黑屏修复记录见仓库 [DEMO.md](https://github.com/zeroxiyuan/testimony-demo/blob/main/DEMO.md)。
 
 ## 验证
 
-- 单元测试 301 项通过（含 30 分钟时间粒度、超时重开 5h/3h、暂停恢复、epilogue 存档）。
-- 完整版六案全流程 `smoke:v2`、手机六案 `smoke:full-mobile`、三视口试玩 `smoke:demo`、三级提示 `smoke:hints`、12 条整改专项 `smoke:bugfix` 通过。
-- 试玩两案全流程：桌面 1200×900、横屏 844×390、竖屏 390×844；归档索引 2 张卡；结局复盘 2 行、完整剧情 2 天且有关键标红。
-- Android APK 由 CI 构建（`apksigner`/`zipalign`/`aapt2` 检查通过）；尚未在实体 Android 手机上安装验证。
+- `npm run typecheck`；`npx vitest run` **312/312**。
+- `smoke:field`（`file://` 程序化回退）7 组 + `errors: 0`。
+- `smoke:field-models`（本地 HTTP）：五间房 22 项模型加载、10 个看/查实体命中、`errors: 0`。
+- 打包 Electron：完整版/试玩版 exe 从 asar 读取模型；F 弹层、指针锁定、鼠标环顾、Esc 释放、`errors: 0`。
+- APK：`aapt2` 确认 `2.2-demo / versionCode 13`；18 张立绘、11 个模型（62 文件/40 贴图）、无多余 GLB；`apksigner verify` 通过。
+- CI 将重新执行 `npm ci`、`npm test` 并从本轮源码构建 Windows/Android 资产。
+
+## 已知限制
+
+- **旧 Android WebView**：Android 9 模拟器（WebView 66 / 软件 GPU）上，v2.5.0 与 v2.6.0 进入 3D 现场都会崩溃（`libwebviewchromium`）；用 v2.5.0 备份 APK 可同样复现，属于旧 WebView/软件 GPU 的既有环境限制。APK 已验证安装、启动到封面、资源与签名；现场模式建议使用支持 WebGL2 的现代 Android System WebView / 真机。**尚未在实体 Android 手机上实测。**
+- 普通浏览器 `file://` 不会加载 glTF，自动回退程序化家具与立绘占位卡；请用 exe、APK 或本地 HTTP。
+- 2D 立绘为静态平面（轻微呼吸/摇摆），无口型、眨眼、转身动画。
+
+## 安装与存档
+
+- Windows：便携版，双击运行；存档写 exe 同目录 `证词试玩记录.json`。
+- Android：安装 APK；存档在 WebView `https://app.local` 的 localStorage；卸载会清空存档；权限 INTERNET 仅用于本地虚拟源，不访问外部网络。
+- 许可：Poly Haven 模型/贴图 **CC0**；人物立绘由项目作者用豆包 Seedream 生成并提供（发行前请自行确认图片条款）；音乐见 [MUSIC-CREDITS.md](https://github.com/zeroxiyuan/testimony-demo/blob/main/MUSIC-CREDITS.md)；Windows 版 FFmpeg/Electron/Chromium 许可见随包 [THIRD_PARTY_NOTICES.md](https://github.com/zeroxiyuan/testimony-demo/releases/download/demo-v2.6/THIRD_PARTY_NOTICES.md)。

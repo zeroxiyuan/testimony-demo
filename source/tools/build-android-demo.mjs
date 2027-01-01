@@ -104,7 +104,12 @@ const listing = execFileSync(jbin('jar'), ['tf', signed], { encoding: 'utf8' });
 const assetLines = listing.split(/\r?\n/).filter((l) => l.startsWith('assets/'));
 const badAssets = assetLines.filter((l) => l.includes('\\'));
 if (badAssets.length) throw new Error('APK has backslash asset paths (Android AssetManager will not find them): ' + badAssets.slice(0, 4).join(', '));
-for (const required of ['assets/www/index.html', 'assets/www/app.js', 'assets/www/style.css', 'assets/www/assets/art3d/case-well.png', 'assets/www/assets/music-menu.mp3']) {
+for (const required of [
+  'assets/www/index.html', 'assets/www/app.js', 'assets/www/style.css',
+  'assets/www/assets/art3d/case-well.png', 'assets/www/assets/music-menu.mp3',
+  'assets/www/assets/models/wooden_table_02/wooden_table_02_1k.gltf',
+  'assets/www/assets/models/old_tyre/textures/old_tyre_diff_1k.jpg',
+]) {
   if (!assetLines.includes(required)) throw new Error('APK is missing required asset: ' + required);
 }
 console.log('APK asset paths verified: ' + assetLines.length + ' forward-slash entries');

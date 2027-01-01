@@ -1,6 +1,6 @@
 {
   "name": "testimony",
-  "version": "2.0.0",
+  "version": "2.6.0",
   "private": true,
   "type": "module",
   "description": "《证词》v2.0：城关镇六日，时间锚点的法庭推理",
@@ -19,6 +19,8 @@
     "exe:dir": "npm run v2:build && electron-builder --win dir",
     "v2:build": "node tools/build-v2.mjs",
     "smoke:v2": "node tools/smoke-v2.mjs",
+    "smoke:field": "node tools/build-v2.mjs && node tools/smoke-field.mjs",
+    "smoke:field-models": "node tools/build-v2.mjs && node tools/smoke-field-models.mjs",
     "smoke:demo": "node tools/smoke-demo.mjs",
     "smoke:full-mobile": "node tools/smoke-full-mobile.mjs",
     "smoke:ux": "node tools/smoke-ux.mjs",
@@ -34,6 +36,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
+    "@types/three": "^0.170.0",
     "electron": "^33.4.11",
     "electron-builder": "^26.0.12",
     "esbuild": "^0.28.2",
