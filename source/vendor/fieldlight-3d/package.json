@@ -1,0 +1,60 @@
+{
+  "name": "fieldlight-3d",
+  "version": "0.7.0",
+  "private": true,
+  "type": "module",
+  "description": "Fieldlight 3D — 通用 Three.js WebGL2 渲染引擎（FieldlightRenderer/Stage/画质/后期/上下文恢复）+ 可选的第一人称调查交互层",
+  "main": "./dist/fieldlight-3d.js",
+  "module": "./dist/fieldlight-3d.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/fieldlight-3d.js"
+    },
+    "./investigation": {
+      "types": "./dist/types/investigation.d.ts",
+      "import": "./dist/fieldlight-3d-investigation.js"
+    },
+    "./style.css": "./dist/fieldlight-3d.css"
+  },
+  "files": [
+    "dist/fieldlight-3d.js",
+    "dist/fieldlight-3d.js.map",
+    "dist/fieldlight-3d-investigation.js",
+    "dist/fieldlight-3d-investigation.js.map",
+    "dist/chunks",
+    "dist/fieldlight-3d.css",
+    "dist/types",
+    "README.md",
+    "LICENSE",
+    "CREDITS.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node tools/serve.mjs",
+    "start": "node tools/serve.mjs",
+    "build": "node tools/build.mjs",
+    "preview": "node tools/serve.mjs --static",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "verify:lib": "node tools/verify-library.mjs",
+    "test:e2e": "node tools/e2e.mjs",
+    "perf": "node tools/perf.mjs",
+    "assets:portrait": "node tools/render-portrait.mjs",
+    "check": "npm run typecheck && npm run test && npm run build && npm run verify:lib && npm run test:e2e"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/three": "^0.170.0",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.65.1",
+    "typescript": "^5.8.0",
+    "vitest": "^2.1.8"
+  }
+}

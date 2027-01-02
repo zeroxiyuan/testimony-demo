@@ -1,5 +1,10 @@
 # External art and music credits
 
+## 本地 3D 渲染引擎 · Fieldlight 3D（MIT）
+
+- **Fieldlight 3D v0.7.0**（https://github.com/zeroxiyuan/fieldlight-3d ，commit `fed22bc`，2027-01-02）是本项目工作区内的本地渲染引擎；v2.7.0 起以 vendored 依赖导入 `vendor/fieldlight-3d/`（`file:vendor/fieldlight-3d`），由其通用渲染核心 `FieldlightRenderer` 接管《证词》3D 现场的画布、循环、三档画质、Bloom/UE4 调色后期、整帧统计与 WebGL 上下文恢复。
+- 许可：**MIT**（© 2027 Fieldlight 3D contributors，原文见 `vendor/fieldlight-3d/LICENSE`）。vendored 副本只带构建产物/类型/许可/README；上游源码、示例与测试不随游戏分发。本项目的两处 host 兼容补丁（类型声明 `.js` 后缀、生产环境关闭 shader 日志采集）记录在 `vendor/fieldlight-3d/VENDORED.md`。
+
 ## 2D 问话人物立绘 · v2.3.0 / v2.4.0
 
 - `src/v2/assets/portraits/*.png`（18 张）是**用户用豆包 Seedream 5.0 Flash 按本项目提供的设定与提示词生成并提供**的 2D 人物立绘；本项目只做了绿幕抠图、去水印、放大与游戏内接入（原始 256×384 预览在 `docs/portraits-source/`）。人物图片的版权/许可由生成者与豆包/Seedream 用户条款决定，请在正式发行前自行确认。

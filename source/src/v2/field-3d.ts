@@ -8,6 +8,10 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import {
+  FieldlightRenderer, QUALITY_PROFILES, resolveQuality, resolveVisual, supportsWebGL2, ENGINE_VERSION,
+  type QualityTier, type VisualPresetId, type RenderFrameInfo,
+} from 'fieldlight-3d';
 
 export type EnvId = 'living' | 'study' | 'kitchen' | 'garden' | 'garage';
 export const ENV_BY_LOC: EnvId[] = ['living', 'study', 'kitchen', 'garden', 'garage'];
@@ -110,20 +114,21 @@ function blobTex(): THREE.CanvasTexture {
 export function createRoomView(container: HTMLElement, opts: RoomOptions): RoomView {
   const env = opts.env;
   const isTalk = opts.mode === 'talk';
+  const roomEl = container.closest<HTMLElement>('.fx-room');
+  const coarsePointer = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  // Fieldlight 渲染引擎参数：?quality=low|medium|high（别名 q）与 ?visual=fieldlight|ue4（别名 v）。
+  // 桌面默认 high（Bloom 后期），触屏默认 medium；普通浏览器/无 WebGL2 仍走原有 2D fallback。
+  const renderQuery = new URLSearchParams(location.search);
+  const qualityTier = resolveQuality(renderQuery.get('quality') ?? renderQuery.get('q') ?? (coarsePointer ? 'medium' : 'high'));
+  const visualPreset = resolveVisual(renderQuery.get('visual') ?? renderQuery.get('v'));
+  const initialShadowSize = QUALITY_PROFILES[qualityTier].shadowMapSize;
   container.innerHTML = '';
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = env === 'garden' ? 1.32 : env === 'garage' ? 1.3 : 1.25;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.domElement.className = 'fx-canvas';
-  container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(env === 'garden' ? 0x080c14 : 0x0b0907);
   scene.fog = new THREE.FogExp2(env === 'garden' ? 0x0a0f18 : 0x0b0907, env === 'garden' ? 0.024 : 0.02);
+  // FieldlightRenderer 每帧从 scene.userData.exposure 取场景基准曝光（后期激活时再乘视觉预设倍率）。
+  scene.userData.exposure = env === 'garden' ? 1.32 : env === 'garage' ? 1.3 : 1.25;
   const camera = new THREE.PerspectiveCamera(62, 1, 0.05, 100);
 
   // lights
@@ -154,6 +159,7 @@ export function createRoomView(container: HTMLElement, opts: RoomOptions): RoomV
     s.position.set(x, y, z); s.scale.setScalar(size); scene.add(s); return s;
   }
   const warmLights: THREE.PointLight[] = [];
+  const shadowLights: THREE.Light[] = [];
   const dustClouds: { p: THREE.Points; seed: number }[] = [];
   const steams: { s: THREE.Sprite; baseY: number; baseO: number; seed: number }[] = [];
   const clockHands: { m: THREE.Object3D; base: number; speed: number }[] = [];
@@ -164,8 +170,8 @@ export function createRoomView(container: HTMLElement, opts: RoomOptions): RoomV
   function shadowSpot(x: number, y: number, z: number, color = 0xffb066, intensity = 34, angle = .95, ty = 0, tx = x, tz = z): THREE.SpotLight {
     const sp = new THREE.SpotLight(color, intensity, 14, angle, .68, 2);
     sp.position.set(x, y, z); sp.target.position.set(tx, ty, tz);
-    sp.castShadow = true; sp.shadow.mapSize.set(1024, 1024); sp.shadow.bias = -.0016; sp.shadow.normalBias = .018; sp.shadow.radius = 3;
-    scene.add(sp); scene.add(sp.target); return sp;
+    sp.castShadow = true; sp.shadow.mapSize.set(initialShadowSize, initialShadowSize); sp.shadow.bias = -.0016; sp.shadow.normalBias = .018; sp.shadow.radius = 3;
+    scene.add(sp); scene.add(sp.target); shadowLights.push(sp); return sp;
   }
   function dust(count: number, xr: [number, number], yr: [number, number], zr: [number, number], color = 0xffd69a, opacity = .25) {
     const R = rnd(count * 17 + 3); const pos: number[] = [];
@@ -652,8 +658,8 @@ export function createRoomView(container: HTMLElement, opts: RoomOptions): RoomV
   // ------------------------------------------------------------------ 房间
   let camMinX = -2.6, camMaxX = 2.6, camMinZ = -2.2, camMaxZ = 2.7;
   let yaw = 0, pitch = 0, startYaw = 0, startPitch = 0, startX = 0, startY = 1.62, startZ = 2.2;
-  const clock = new THREE.Clock();
   let disposed = false;
+  let locked = false;
 
   function buildLiving() {
     shell(7.2, 6.6, 3.05, M(0x6a5b49, .95, 0, tex('plaster', [3, 2], 9)), M(0x4b3524, .86, 0, tex('plank', [4, 3], 13)), M(0x2d241c, .9));
@@ -954,7 +960,7 @@ export function createRoomView(container: HTMLElement, opts: RoomOptions): RoomV
 
   function buildGarden() {
     const moonLight = new THREE.DirectionalLight(0xa9bbd0, 1.26); moonLight.position.set(5, 11, 4); scene.add(moonLight);
-    moonLight.castShadow = true; moonLight.shadow.mapSize.set(1024, 1024); moonLight.shadow.camera.left = -10; moonLight.shadow.camera.right = 10; moonLight.shadow.camera.top = 10; moonLight.shadow.camera.bottom = -10; moonLight.shadow.camera.near = 1; moonLight.shadow.camera.far = 34; moonLight.shadow.bias = -.0012; moonLight.shadow.normalBias = .02;
+    moonLight.castShadow = true; moonLight.shadow.mapSize.set(initialShadowSize, initialShadowSize); moonLight.shadow.camera.left = -10; moonLight.shadow.camera.right = 10; moonLight.shadow.camera.top = 10; moonLight.shadow.camera.bottom = -10; moonLight.shadow.camera.near = 1; moonLight.shadow.camera.far = 34; moonLight.shadow.bias = -.0012; moonLight.shadow.normalBias = .02; shadowLights.push(moonLight);
     const moonLight2 = new THREE.DirectionalLight(0x6b7d99, .5); moonLight2.position.set(-5, 6, 3); scene.add(moonLight2);
     // night sky + moon + stars
     const sky = new THREE.Mesh(new THREE.SphereGeometry(45, 24, 16), new THREE.MeshBasicMaterial({ color: 0x070b14, side: THREE.BackSide })); scene.add(sky);
@@ -1476,16 +1482,131 @@ export function createRoomView(container: HTMLElement, opts: RoomOptions): RoomV
     pitch = -.005;
   }
 
+  // ---------------------------------------------------------------- Fieldlight 3D 通用渲染核心（vendored v0.7.0）
+  // 画布、相机尺寸、rAF 循环、三档画质、Bloom/UE4 调色、曝光门控、整帧统计与 WebGL 上下文丢失/恢复
+  // 全部交给本地 FieldlightRenderer；游戏保留自己的五间房场景、2D 立绘、3D 实体与 F 键逻辑。
+  let engine: FieldlightRenderer | null = null;
+  let removeFrameTask: (() => void) | null = null;
+  let contextNotice: HTMLElement | null = null;
+  let renderDebug: Record<string, unknown> | null = null;
+  const overlayHost = roomEl ?? container.closest<HTMLElement>('.fx-talk') ?? container;
+
+  function syncRenderUi(): void {
+    if (!engine) return;
+    const cv = engine.domElement;
+    if (cv) {
+      cv.classList.add('fx-canvas');
+      cv.setAttribute('aria-label', isTalk ? '第一人称 3D 问话' : '第一人称 3D 现场');
+    }
+    // UE4 预设的着色器暗角激活时隐藏 CSS 暗角，避免双重压暗；直渲/fieldlight 预设保留 CSS 暗角。
+    overlayHost.classList.toggle('fx-shader-vignette', engine.usesShaderVignette);
+  }
+  function showContextNotice(show: boolean): void {
+    if (!contextNotice) {
+      contextNotice = document.createElement('div');
+      contextNotice.className = 'fx-render-notice';
+      contextNotice.setAttribute('role', 'status');
+      contextNotice.setAttribute('aria-live', 'polite');
+      contextNotice.textContent = '图形上下文中断，正在恢复…';
+      overlayHost.appendChild(contextNotice);
+    }
+    contextNotice.hidden = !show;
+  }
+  /** 运行时切换画质档时同步阴影贴图预算（low 512 / medium·high 1024），下一次渲染自动重建阴影图。 */
+  function applyShadowBudget(size: number): void {
+    for (const light of shadowLights) {
+      const sh = (light as THREE.Light & { shadow?: THREE.LightShadow }).shadow;
+      if (!sh) continue;
+      if (sh.mapSize.x !== size || sh.mapSize.y !== size) {
+        sh.mapSize.set(size, size);
+        if (sh.map) { try { sh.map.dispose(); } catch { /* ignore */ } sh.map = null; }
+      }
+    }
+  }
+  try {
+    engine = new FieldlightRenderer({
+      container,
+      quality: qualityTier,
+      visual: visualPreset,
+      canvasLabel: isTalk ? '第一人称 3D 问话' : '第一人称 3D 现场',
+      canvasFocusable: true,
+      callbacks: {
+        onResize: () => { syncRenderUi(); if (contextNotice && !engine?.isContextLost) contextNotice.hidden = true; },
+        onQualityChange: (change) => {
+          if (change.shadowMapSizeChanged) applyShadowBudget(change.profile.shadowMapSize);
+          syncRenderUi();
+        },
+        onVisualChange: () => syncRenderUi(),
+        onContextLost: () => {
+          locked = false;
+          try { if (document.pointerLockElement) document.exitPointerLock(); } catch { /* ignore */ }
+          roomEl?.classList.remove('fx-aim-locked');
+          centerAim();
+          showContextNotice(true);
+        },
+        onContextRestored: () => {
+          showContextNotice(false);
+          centerAim();
+          // 引擎随后重建画布；onResize 会补 fx-canvas 类，这里再兜底一次。
+          window.setTimeout(() => { if (!disposed) syncRenderUi(); }, 0);
+        },
+      },
+    });
+    if (!engine.initialize() || !engine.start()) {
+      try { engine.dispose(); } catch { /* ignore */ }
+      engine = null;
+      throw new Error('FieldlightRenderer: WebGL2 初始化失败');
+    }
+  } catch (err) {
+    engine = null;
+    container.innerHTML = '';
+    throw err;
+  }
+  // 引擎画质档的自适应兜底：仅在未显式指定 ?quality= 时启用；真 GPU 上通常保持 high，
+  // 软件渲染/低端显卡上按实测帧率 high → medium → low 逐级下降，避免把交互拖到不可用。
+  const qualityPinned = renderQuery.has('quality') || renderQuery.has('q');
+  let autoQualityDone = qualityPinned;
+  let autoQualityNext = performance.now() + 2800;
+  let autoQualityDrops = 0;
+  function watchAutoQuality(): void {
+    if (autoQualityDone || !engine) return;
+    const now = performance.now(); if (now < autoQualityNext) return;
+    const st = engine.getStats();
+    if (!st || st.fps == null) { autoQualityNext = now + 700; return; }
+    if (st.quality === 'high' && st.fps < 24) {
+      engine.setQuality('medium'); autoQualityDrops++; autoQualityNext = now + 2800;
+    } else if (st.quality === 'medium' && st.fps < 20) {
+      engine.setQuality('low'); autoQualityDrops++; autoQualityNext = now + 2800;
+    } else {
+      autoQualityDone = true;
+    }
+  }
+  renderDebug = {
+    version: ENGINE_VERSION,
+    engineVersion: ENGINE_VERSION,
+    quality: () => engine?.quality ?? qualityTier,
+    visual: () => engine?.visual ?? visualPreset,
+    qualityProfile: () => engine?.qualityProfile ?? QUALITY_PROFILES[qualityTier],
+    stats: () => engine?.getStats() ?? null,
+    setQuality: (tier: QualityTier) => { autoQualityDone = true; engine?.setQuality(tier); return engine?.quality ?? qualityTier; },
+    setVisual: (preset: VisualPresetId) => { engine?.setVisual(preset); return engine?.visual ?? visualPreset; },
+    loseContext: () => engine?.loseContext() ?? false,
+    restoreContext: () => engine?.restoreContext() ?? false,
+    contextLost: () => engine?.isContextLost ?? false,
+    usesShaderVignette: () => engine?.usesShaderVignette ?? false,
+    autoQuality: () => ({ pinned: qualityPinned, done: autoQualityDone, drops: autoQualityDrops }),
+    shadowMaps: () => shadowLights.map((light) => { const sh = (light as any).shadow; return sh ? [sh.mapSize.x, sh.mapSize.y] : null; }),
+  };
+  (window as any).__v2Render = renderDebug;
+  syncRenderUi();
+
   // ---------------------------------------------------------------- 3D 交互实体（调查模式）
   // 每间房的可交互物都是真正的 3D 实体：不可见碰撞盒用于准心射线命中，金色菱形+圆环立在世界里，
   // 瞄准时出现 3D 括号框与“F”提示；不再使用浮在屏幕上的热点按钮。
-  const roomEl = container.closest<HTMLElement>('.fx-room');
-  const coarsePointer = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   const LOCK_ENABLED = !coarsePointer && !/[?&]test=1(?:&|$)/.test(location.search);
   let crosshairEl: HTMLElement | null = null;
   let interactEl: HTMLButtonElement | null = null;
   let pointerAX = .5, pointerAY = .5, pointerSet = false;
-  let locked = false;
   let lastModalOpen = !!window.__v2FieldModalOpen?.();
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
@@ -1603,7 +1724,10 @@ export function createRoomView(container: HTMLElement, opts: RoomOptions): RoomV
         focused: () => focusedEntity?.def.kind ?? null,
         crosshair: () => { if (!crosshairEl) return null; const r = crosshairEl.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; },
         state: () => ({ ...state }),
-        locked: () => document.pointerLockElement === renderer.domElement,
+        locked: () => document.pointerLockElement === engine?.domElement,
+        renderInfo: () => engine?.getStats() ?? null,
+        quality: () => engine?.quality ?? qualityTier,
+        visual: () => engine?.visual ?? visualPreset,
       };
     }
   }
@@ -1621,7 +1745,6 @@ export function createRoomView(container: HTMLElement, opts: RoomOptions): RoomV
 
   // 鼠标：点击画面锁定指针 → 鼠标环顾（准心居中）；未锁定时准心跟随鼠标，也可拖拽环顾。
   let dragging = false, lastX = 0, lastY = 0;
-  const canvas = renderer.domElement;
   function setAimClient(cx: number, cy: number): void {
     // 用百分比而不是像素：桌面样式里有 zoom（body 1.2），像素会错位；百分比在各种缩放下都跟屏幕一致。
     const r = container.getBoundingClientRect(); if (r.width <= 0 || r.height <= 0) return;
@@ -1646,28 +1769,31 @@ export function createRoomView(container: HTMLElement, opts: RoomOptions): RoomV
     pitch = Math.max(-.72, Math.min(.62, pitch - (ev.movementY || 0) * .0021));
   }
   function onLockChange(): void {
-    locked = document.pointerLockElement === canvas;
+    locked = document.pointerLockElement === engine?.domElement;
     roomEl?.classList.toggle('fx-aim-locked', locked);
     centerAim();
   }
   function requestLock(): void {
     if (!LOCK_ENABLED || locked || isTalk || window.__v2FieldModalOpen?.()) return;
+    const canvas = engine?.domElement; if (!canvas) return;
     try { const p = canvas.requestPointerLock?.(); if (p && typeof (p as any).catch === 'function') (p as any).catch(() => {}); } catch { /* 指针锁定不可用时自动走自由准心 + 拖拽 */ }
   }
   function down(ev: PointerEvent) {
     if (isTalk) return;
     if (ev.button !== 0) return;
+    if (ev.target !== engine?.domElement) return;
     if (ev.pointerType !== 'touch') requestLock();
     dragging = true; lastX = ev.clientX; lastY = ev.clientY;
-    try { canvas.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
+    try { engine?.domElement?.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
   }
   function pmove(ev: PointerEvent) {
     if (!dragging || locked) return;
     const dx = ev.clientX - lastX, dy = ev.clientY - lastY; lastX = ev.clientX; lastY = ev.clientY;
     yaw -= dx * .0042; pitch = Math.max(-.72, Math.min(.62, pitch - dy * .0035));
   }
-  function up(ev: PointerEvent) { dragging = false; try { canvas.releasePointerCapture(ev.pointerId); } catch { /* ignore */ } }
-  canvas.addEventListener('pointerdown', down); canvas.addEventListener('pointermove', pmove); canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  function up(ev: PointerEvent) { dragging = false; try { engine?.domElement?.releasePointerCapture(ev.pointerId); } catch { /* ignore */ } }
+  // 事件挂在容器上而不是画布实例：WebGL 上下文恢复后 FieldlightRenderer 会重建新 canvas，输入无需重绑。
+  container.addEventListener('pointerdown', down); container.addEventListener('pointermove', pmove); container.addEventListener('pointerup', up); container.addEventListener('pointercancel', up);
   window.addEventListener('pointermove', onAimMove);
   document.addEventListener('mousemove', onLockMove);
   document.addEventListener('pointerlockchange', onLockChange);
@@ -1683,7 +1809,7 @@ export function createRoomView(container: HTMLElement, opts: RoomOptions): RoomV
       return;
     }
     if (k === 'escape') {
-      if (down && document.pointerLockElement === canvas) { try { document.exitPointerLock(); } catch { /* ignore */ } }
+      if (down && document.pointerLockElement === engine?.domElement) { try { document.exitPointerLock(); } catch { /* ignore */ } }
       return;
     }
     const field = keyMap[k]; if (!field) return;
@@ -1693,16 +1819,10 @@ export function createRoomView(container: HTMLElement, opts: RoomOptions): RoomV
   const kd = (ev: KeyboardEvent) => onKey(ev, true); const ku = (ev: KeyboardEvent) => onKey(ev, false);
   window.addEventListener('keydown', kd); window.addEventListener('keyup', ku);
 
-  let raf = 0; const t0 = performance.now();
-  function resize() {
-    const r = container.getBoundingClientRect(); const w = Math.max(2, Math.round(r.width)), h = Math.max(2, Math.round(r.height));
-    renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
-  }
-  const ro = new ResizeObserver(resize); ro.observe(container); resize();
-
-  function tick() {
-    if (disposed) return; raf = requestAnimationFrame(tick);
-    const dt = Math.min(.05, clock.getDelta()); const t = (performance.now() - t0) / 1000;
+  function tick(frame: RenderFrameInfo) {
+    if (disposed) return;
+    // 帧时钟、dt 钳制（≤.05s）、渲染与后期都由 FieldlightRenderer 统一驱动。
+    const dt = frame.delta; const t = frame.elapsed;
     if (!isTalk) {
       const speed = 1.65 * dt;
       const sin = Math.sin(yaw), cos = Math.cos(yaw);
@@ -1737,20 +1857,27 @@ export function createRoomView(container: HTMLElement, opts: RoomOptions): RoomV
       }
       updateFocus();
     }
-    renderer.render(scene, camera);
+    watchAutoQuality();
   }
-  raf = requestAnimationFrame(tick);
+  // 先给引擎接上视图与帧任务；循环已在 initialize/start 阶段启动（此时尚未 setView 的帧为空转）。
+  engine.setView(scene, camera);
+  removeFrameTask = engine.addFrameTask(tick);
 
   return {
     reset() { camX = startX; camZ = startZ; yaw = startYaw; pitch = startPitch; mv.f = mv.b = mv.l = mv.r = 0; mv.len = 0; centerAim(); applyCamera(); },
     dispose() {
-      disposed = true; cancelAnimationFrame(raf); ro.disconnect();
+      disposed = true;
+      try { removeFrameTask?.(); } catch { /* ignore */ }
       window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku);
       window.removeEventListener('pointermove', onAimMove); document.removeEventListener('mousemove', onLockMove); document.removeEventListener('pointerlockchange', onLockChange);
-      try { if (document.pointerLockElement === canvas) document.exitPointerLock(); } catch { /* ignore */ }
+      try { if (document.pointerLockElement === engine?.domElement) document.exitPointerLock(); } catch { /* ignore */ }
       roomEl?.classList.remove('fx-aim-locked');
-      canvas.removeEventListener('pointerdown', down); canvas.removeEventListener('pointermove', pmove); canvas.removeEventListener('pointerup', up); canvas.removeEventListener('pointercancel', up);
-      renderer.dispose();
+      overlayHost.classList.remove('fx-shader-vignette');
+      contextNotice?.remove(); contextNotice = null;
+      container.removeEventListener('pointerdown', down); container.removeEventListener('pointermove', pmove); container.removeEventListener('pointerup', up); container.removeEventListener('pointercancel', up);
+      try { engine?.dispose(); } catch { /* ignore */ }
+      engine = null;
+      if (renderDebug && (window as any).__v2Render === renderDebug) { try { delete (window as any).__v2Render; } catch { (window as any).__v2Render = undefined; } }
       // 程序化几何、克隆的模型材质与纹理都释放；房间每次进入都会重建。
       const seenMats = new Set<THREE.Material>();
       scene.traverse((o: THREE.Object3D) => {
@@ -1783,5 +1910,5 @@ export function createFallbackView(container: HTMLElement, opts: RoomOptions): R
 }
 
 export function webglAvailable(): boolean {
-  try { if (typeof WebGL2RenderingContext === 'undefined') return false; const c = document.createElement('canvas'); return !!c.getContext('webgl2'); } catch { return false; }
+  try { return supportsWebGL2(); } catch { return false; }
 }

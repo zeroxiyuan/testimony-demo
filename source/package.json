@@ -1,6 +1,6 @@
 {
   "name": "testimony",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "private": true,
   "type": "module",
   "description": "《证词》v2.0：城关镇六日，时间锚点的法庭推理",
@@ -21,6 +21,7 @@
     "smoke:v2": "node tools/smoke-v2.mjs",
     "smoke:field": "node tools/build-v2.mjs && node tools/smoke-field.mjs",
     "smoke:field-models": "node tools/build-v2.mjs && node tools/smoke-field-models.mjs",
+    "smoke:field-engine": "node tools/build-v2.mjs && node tools/smoke-field-engine.mjs",
     "smoke:demo": "node tools/smoke-demo.mjs",
     "smoke:full-mobile": "node tools/smoke-full-mobile.mjs",
     "smoke:ux": "node tools/smoke-ux.mjs",
@@ -47,5 +48,8 @@
     "vitest": "^2.1.8"
   },
   "main": "electron/main.cjs",
-  "author": "Testimony"
+  "author": "Testimony",
+  "dependencies": {
+    "fieldlight-3d": "file:vendor/fieldlight-3d"
+  }
 }

@@ -1,7 +1,28 @@
-# 《证词》Testimony — v2.6.0 城关镇六日 · 3D 场景建模升级（写实道具 + 五间房精修）
+# 《证词》Testimony — v2.7.0 城关镇六日 · 接入本地 Fieldlight 3D 渲染引擎
 
 > 你是 1970 年代某小城法院的调查法官。每一桩案子都有人死了，
 > 而真相一旦说出口，就会毁掉某个本不该被毁的人。
+
+## v2.7.0 接入本地 Fieldlight 3D 渲染引擎
+
+把工作区里的本地引擎 **`fieldlight-3d` v0.7.0（MIT，https://github.com/zeroxiyuan/fieldlight-3d ）** 导入《证词》：以 vendored 依赖放在 `vendor/fieldlight-3d/`（`file:vendor/fieldlight-3d`，只带构建产物/类型/许可，257KB），由它的通用渲染核心 **`FieldlightRenderer`** 接管五间房和问话场景的画布与渲染循环。现有剧情、五间房场景、11 个写实模型、18 张 2D 立绘、3D 实体/F 键/卷宗交互全部保留。
+
+- **由引擎接管**：`.fl-canvas`（加挂 `fx-canvas` 类）、`WebGLRenderer`（ACES Filmic / sRGB / PCFSoft 阴影）、相机尺寸与 `ResizeObserver`、`requestAnimationFrame` 循环、三档画质（low：DPR≤1、阴影 512、无后期；medium：DPR≤1.75、阴影 1024、直渲；high：在 medium 上开 **Bloom + OutputPass 4×MSAA HDR 后期**）、整帧统计、曝光门控，以及 WebGL 上下文丢失/自动恢复。
+- **视觉预设**：`fieldlight`（默认：克制 Bloom，保留游戏原有 CSS 暗角）与 `ue4`（Bloom 0.45/0.6/0.8 + 暗角 0.4 + 轻颗粒 + 饱和 1.05/对比 1.04 + 冷暖分离色调）。切到 `ue4` 时自动隐藏 CSS 暗角，避免双重压暗。
+- **默认与自适应**：桌面默认 `high`（Bloom 电影感）；触屏默认 `medium`；未显式指定画质时，若实测帧率过低则自动 `high → medium → low` 逐级降档（只在引擎 `getStats().fps` 连续低于 24/20 时触发），真 GPU 上保持 `high`。`?quality=` 一旦显式指定则锁定、不自动降档。
+- **URL 开关**：`?quality=low|medium|high`（别名 `q`）与 `?visual=fieldlight|ue4`（别名 `v`），可与现有 `?field=1&test=1` 组合；例如 `index.html?field=1&test=1&quality=high&visual=ue4`。
+- **上下文丢失/恢复**：运行中 WebGL 上下文丢失时显示“图形上下文中断，正在恢复…”，引擎释放并重建渲染器/画布/后期，恢复后自动继续渲染；输入事件改挂容器并用动态 canvas 引用，新画布仍可鼠标环顾、拖拽、F 键瞄准（测试覆盖恢复后继续命中 3D 实体）。画质切换时投影灯阴影预算同步 512/1024，释放并重建阴影贴图。
+- **1:1 分辨率**：页面 `body` 有 `zoom:1.2`，`FieldlightRenderer` 用容器 `clientWidth/clientHeight` 建画布；给 `.fx-room-stage/.fx-talk-stage` 加反向缩放 `.8333333` 后视觉仍铺满，1440×900 视口画布缓冲保持 1440×900，不被降采样。手机 390×844 实测缓冲 468×1013（1.2× 超采样）视觉 390×844。
+- **调试接口**：`window.__v2Render = { version, quality(), visual(), qualityProfile(), stats(), setQuality(), setVisual(), loseContext(), restoreContext(), contextLost(), usesShaderVignette(), autoQuality(), shadowMaps() }`；`window.__v2Aim` 追加 `renderInfo() / quality() / visual()`，原有接口不变。
+- **边界**：只使用引擎的通用渲染核心，不引入 `InvestigationEngine` 调查层（游戏已有自己的卷宗/F 键/立绘/2D 回退/存档体系，避免双份状态）。`vendor/fieldlight-3d` 保留双入口但不参与打包；实际只 import `FieldlightRenderer` 及其类型/画质/预设常量，`field.js` 仅增加约 57KB。
+- **兼容**：引擎要求 WebGL2（与现有 3D 现场一致）；Electron/现代 Android WebView 正常。普通浏览器 `file://` 仍保留程序化家具与立绘占位卡；无 WebGL2/初始化失败仍走原 2D 现场 fallback。模型 `GLTFLoader` 与引擎互不依赖；旧存档可用。
+- **校验**：`npm run typecheck`；`npx vitest run` 312/312；`smoke:field` 7 组（file:// 回退）；`smoke:field-models` 五间房 22 项模型 + 10 个看/查实体；新增 `npm run smoke:field-engine`（Bloom/UE4/三档画质+阴影预算/上下文恢复+继续瞄准，0 报错）；Edge 正常模式与打包 Electron 实测指针锁定/环顾/Esc；打包完整版/试玩版 asar 内引擎 v0.7.0、五间房模型、F 弹层与上下文恢复均通过、0 报错；SwiftShader 下实测自动降档 high→medium→low；APK `2.3-demo / versionCode 14`（18 立绘 + 11 模型 62 文件）；16 位问话与手机截图全部重拍。
+- **版本 / 产物**：`v2.7.0`；`release/Testimony-2.7.0-portable.exe`；试玩 `release-demo/Testimony-Demo-2.7.0-portable.exe`；Android `2.3-demo / versionCode 14`。
+- **许可**：Fieldlight 3D 为 **MIT**（`vendor/fieldlight-3d/LICENSE`）；vendored 类型声明补了 `.js` 后缀以适配 `nodenext`，并关闭了生产环境的 shader 日志采集（避免 Three r170 在上下文恢复瞬间因 `gl.getProgramInfoLog()` 返回 null 抛错，见 `VENDORED.md`）。详见 [CREDITS.md](CREDITS.md) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+![v2.7.0 五间房实拍](docs/screenshots/v2.7-rooms.jpg)
+
+![v2.7.0 Fieldlight 画质/视觉预设/上下文恢复](docs/screenshots/v2.7-engine.jpg)
 
 ## v2.6.0 场景建模升级：Poly Haven 写实道具 + 五间房精修
 

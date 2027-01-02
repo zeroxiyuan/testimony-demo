@@ -113,8 +113,14 @@ body.field-mode .field-root{display:block}
 /* ---------------------------------------------------------- 3D 房间外壳 */
 .fx-in-room .fx-room,.fx-in-talk .fx-talk{position:absolute;inset:0;overflow:hidden;background:#070706}
 .fx-room-stage,.fx-talk-stage{position:absolute;inset:0;z-index:0;background:#070706;touch-action:none}
+/* body 有 zoom:1.2（style.css）；3D 舞台反向缩放，视觉仍铺满，同时让 clientWidth 等于视觉像素。
+   FieldlightRenderer 用容器 clientWidth/clientHeight 建画布：这样 1440×900 视口仍按 1440×900 渲染，不被降采样。 */
+.fx-room-stage,.fx-talk-stage{zoom:.8333333}
 .fx-canvas{display:block;width:100%!important;height:100%!important;outline:0;touch-action:none;cursor:grab}
 .fx-canvas:active{cursor:grabbing}
+.fx-shader-vignette .fx-vignette{display:none}
+.fx-render-notice{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:20;max-width:min(86vw,420px);padding:11px 18px;border:1px solid rgba(235,203,147,.45);border-radius:3px;background:rgba(11,9,7,.92);color:#f2e4cc;font-family:var(--sans);font-size:12px;line-height:1.55;letter-spacing:.06em;text-align:center;box-shadow:0 8px 26px rgba(0,0,0,.6);backdrop-filter:blur(5px);pointer-events:none}
+.fx-render-notice[hidden]{display:none}
 .fx-vignette{position:absolute;inset:0;z-index:2;pointer-events:none;background:
   radial-gradient(ellipse at 50% 46%,transparent 38%,rgba(4,4,4,.58) 100%),
   linear-gradient(180deg,rgba(4,4,4,.68) 0%,transparent 22%,transparent 62%,rgba(4,4,4,.8) 100%)}

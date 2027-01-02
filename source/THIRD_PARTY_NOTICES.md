@@ -7,6 +7,7 @@
 - 游戏脚本、UI、源代码、排版与原创文本：本项目作者所有。
 - 3D 场景素材：Poly Haven 模型 / HDRI / 贴图，**CC0**；详见 [CREDITS.md](CREDITS.md)。
 - 3D 现场写实道具（v2.6.0 起）：11 个 Poly Haven **CC0** 模型（`wooden_table_02`、`painted_wooden_chair_02`、`vintage_oil_lamp`、`book_encyclopedia_set_01`、`binder_notebook`、`wooden_bucket_02`、`wooden_crate_01`、`Lantern_01`、`old_tyre`、`hand_truck`、`crowbar_01`）以 glTF + 压缩贴图随包分发在 `assets/models/`，在 Electron、Android WebView 与本地 http 下由 `GLTFLoader` 读取；普通浏览器 `file://` 自动改用程序化家具，不加载这些文件。原始下载与 `MANIFEST.json` 在 `external/models/`；CC0 允许自由使用/再分发，署名见 [CREDITS.md](CREDITS.md)。
+- 3D 渲染引擎（v2.7.0 起）：**Fieldlight 3D v0.7.0**（https://github.com/zeroxiyuan/fieldlight-3d ），**MIT** 许可，© 2027 Fieldlight 3D contributors。以 vendored 依赖放在 `vendor/fieldlight-3d/`（仅构建产物/类型/CSS/许可/README），在构建时打包进 `field.js`，不增加运行时外部文件；许可原文随仓库存放于 `vendor/fieldlight-3d/LICENSE`。两处 host 兼容补丁记录在 `vendor/fieldlight-3d/VENDORED.md`。
 - 2D 问话人物（`src/v2/assets/portraits/*.png`）：v2.4.0 起为**用户用豆包 Seedream 5.0 Flash 生成并提供**的 18 张 AI 立绘；本项目只做绿幕抠图、去水印、放大与接入。图片相关许可按生成者与豆包/Seedream 用户条款执行，发行前请自行核对。v2.2.0 的 MakeHuman/MPFB GLB 人物已全部移除，不再随包分发。详见 [CREDITS.md](CREDITS.md)、[docs/CHARACTERS.md](docs/CHARACTERS.md) 与 [docs/CHARACTER_BIBLE.md](docs/CHARACTER_BIBLE.md)。
 - 音乐：见 [MUSIC-CREDITS.md](MUSIC-CREDITS.md) 与游戏内“音乐”页的署名。
 - 字体与 Three.js 等 npm 依赖：遵循各自包的许可，构建产物中保留相关声明。
@@ -38,3 +39,4 @@ Android 版是原生 WebView 壳（`android-demo/`），页面与音频来自 AP
 - Chromium 第三方许可：见随包 `LICENSES.chromium.html`
 - FFmpeg 许可与源码：<https://ffmpeg.org/legal.html>、<https://github.com/FFmpeg/FFmpeg>
 - Poly Haven CC0 素材：<https://polyhaven.com>
+- Fieldlight 3D（MIT）：<https://github.com/zeroxiyuan/fieldlight-3d>
