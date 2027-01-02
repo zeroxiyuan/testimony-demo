@@ -8,3 +8,7 @@ source/android-demo/build/
 source/android-demo/assets/www/
 source/testimony-demo.apk
 *.log
+
+# Vendored Fieldlight engine build output must be committed: the root dist/ rule would otherwise ignore it.
+!source/vendor/fieldlight-3d/dist/
+!source/vendor/fieldlight-3d/dist/**
